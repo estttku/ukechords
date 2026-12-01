@@ -1,0 +1,207 @@
+import {
+  Activity,
+  BookOpen,
+  Compass,
+  Disc,
+  FileText,
+  FlipHorizontal2,
+  GitBranch,
+  GraduationCap,
+  Keyboard,
+  LayoutDashboard,
+  Moon,
+  Music,
+  Scale,
+  Sun,
+} from 'lucide-react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { createTranslator } from '../i18n';
+import { useAppStore } from '../store/use-app-store';
+import type { ModuleTab, TuningId } from '../types/music';
+import { getStandardTunings } from '../utils/preset-toml';
+import { CustomTuningBar } from './CustomTuningBar';
+import { LicenseModal } from './LicenseModal';
+import { ShortcutsModal } from './ShortcutsModal';
+
+/**
+ * Отображает сквозную панель навигации и глобальных настроек в стиле редактора кода.
+ */
+export function Header(): ReactNode {
+  const activeTab = useAppStore((s) => s.activeTab);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
+  const locale = useAppStore((s) => s.locale);
+  const setLocale = useAppStore((s) => s.setLocale);
+  const tuningId = useAppStore((s) => s.tuningId);
+  const setTuningId = useAppStore((s) => s.setTuningId);
+  const leftHanded = useAppStore((s) => s.leftHanded);
+  const setLeftHanded = useAppStore((s) => s.setLeftHanded);
+  const tuningIdForStrings = useAppStore((s) => s.tuningId);
+  const customStringsForStrings = useAppStore((s) => s.customStrings);
+  const activeStrings = useMemo(
+    () =>
+      tuningIdForStrings === 'custom'
+        ? customStringsForStrings
+        : getStandardTunings()[tuningIdForStrings],
+    [tuningIdForStrings, customStringsForStrings],
+  );
+
+  const [licenseOpen, setLicenseOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const { t } = createTranslator(locale);
+
+  const navItems: Array<{ id: ModuleTab; label: string; icon: ReactNode }> = Array.of(
+    {
+      id: 'dashboard',
+      label: t('nav_dashboard'),
+      icon: <LayoutDashboard className="w-3.5 h-3.5" />,
+    },
+    { id: 'analyzer', label: t('nav_analyzer'), icon: <GitBranch className="w-3.5 h-3.5" /> },
+    { id: 'chords', label: t('nav_chords'), icon: <Music className="w-3.5 h-3.5" /> },
+    { id: 'namer', label: t('nav_namer'), icon: <Compass className="w-3.5 h-3.5" /> },
+    { id: 'scales', label: t('nav_scales'), icon: <BookOpen className="w-3.5 h-3.5" /> },
+    { id: 'keys', label: t('nav_keys'), icon: <Disc className="w-3.5 h-3.5" /> },
+    { id: 'tuner', label: t('nav_tuner'), icon: <Activity className="w-3.5 h-3.5" /> },
+    { id: 'jam', label: t('nav_jam'), icon: <Music className="w-3.5 h-3.5" /> },
+    { id: 'viewer', label: t('nav_viewer'), icon: <FileText className="w-3.5 h-3.5" /> },
+    { id: 'trainer', label: t('nav_trainer'), icon: <GraduationCap className="w-3.5 h-3.5" /> },
+  );
+
+  return (
+    <>
+      <header className="no-print border-b border-border-subtle bg-bg-secondary sticky top-0 z-30">
+        {/* Верхняя панель статуса и глобальных переключателей */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-12 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            title={t('nav_dashboard')}
+            className="flex items-center gap-2 text-left cursor-pointer group shrink-0"
+          >
+            <span className="font-code text-xs px-1.5 py-0.5 rounded bg-accent-purple/15 text-accent-purple border border-accent-purple/30 font-semibold">
+              &lt;UkeChords/&gt;
+            </span>
+            <span className="hidden lg:inline text-xs text-fg-muted font-code">
+              {t('app_subtitle')}
+            </span>
+          </button>
+
+          {/* Глобальные контролы: Строй, Левша, Лицензия, Тема, Язык */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
+            <div className="flex items-center gap-1 bg-bg-tertiary border border-border-subtle rounded px-2 py-1">
+              <span className="hidden sm:inline text-[11px] font-code text-fg-muted">
+                {t('setting_tuning')}:
+              </span>
+              <select
+                aria-label={t('setting_tuning')}
+                title={t('setting_tuning')}
+                value={tuningId}
+                onChange={(e) => setTuningId(e.target.value as TuningId)}
+                className="bg-bg-tertiary font-code text-xs text-accent-cyan outline-none cursor-pointer"
+              >
+                <option value="high-g" className="bg-bg-secondary text-fg-primary">
+                  {t('tuning_high_g')}
+                </option>
+                <option value="low-g" className="bg-bg-secondary text-fg-primary">
+                  {t('tuning_low_g')}
+                </option>
+                <option value="baritone" className="bg-bg-secondary text-fg-primary">
+                  {t('tuning_baritone')}
+                </option>
+                <option value="d-tuning" className="bg-bg-secondary text-fg-primary">
+                  {t('tuning_d_tuning')}
+                </option>
+                <option value="custom" className="bg-bg-secondary text-fg-primary">
+                  {t('tuning_custom')} ({activeStrings.join('-')})
+                </option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLeftHanded(!leftHanded)}
+              title={t('setting_left_handed')}
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-code cursor-pointer ${
+                leftHanded
+                  ? 'bg-accent-orange/15 border-accent-orange text-accent-orange'
+                  : 'bg-bg-tertiary border-border-subtle text-fg-secondary hover:border-border-strong'
+              }`}
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('setting_left_handed')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title={t('shortcuts_title')}
+              className="flex items-center gap-1 px-2 py-1 rounded border border-border-subtle bg-bg-tertiary text-fg-secondary hover:text-accent-cyan hover:border-border-strong font-code text-xs cursor-pointer"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{t('setting_shortcuts')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLicenseOpen(true)}
+              title={t('license_title')}
+              className="flex items-center gap-1 px-2 py-1 rounded border border-border-subtle bg-bg-tertiary text-fg-secondary hover:text-accent-purple hover:border-border-strong font-code text-xs cursor-pointer"
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{t('setting_license')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              title={theme === 'dark' ? t('setting_theme_light') : t('setting_theme_dark')}
+              className="p-1.5 rounded border border-border-subtle bg-bg-tertiary text-fg-secondary hover:text-accent-yellow hover:border-border-strong cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLocale(locale === 'ru' ? 'en' : 'ru')}
+              title={t('setting_lang')}
+              className="px-2 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-accent-green hover:border-border-strong cursor-pointer uppercase"
+            >
+              {locale}
+            </button>
+          </div>
+        </div>
+
+        {/* Панель вкладок модулей в стиле открытых табов IDE */}
+        <nav className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-border-subtle/60">
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-code whitespace-nowrap border-b-2 cursor-pointer ${
+                  isActive
+                    ? 'border-accent-purple text-fg-primary bg-bg-primary/60 font-semibold'
+                    : 'border-transparent text-fg-muted hover:text-fg-primary hover:bg-bg-tertiary/40'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <CustomTuningBar />
+      <LicenseModal isOpen={licenseOpen} onClose={() => setLicenseOpen(false)} />
+      <ShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+    </>
+  );
+}

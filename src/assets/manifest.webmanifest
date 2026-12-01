@@ -1,0 +1,16 @@
+{
+  "name": "UkeChords — Ukulele Theory & Practice Workbench",
+  "short_name": "UkeChords",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#282a36",
+  "theme_color": "#282a36",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

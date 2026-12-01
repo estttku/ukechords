@@ -1,0 +1,35 @@
+{
+  "name": "ukechords",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/index.ts",
+    "start": "NODE_ENV=production bun src/index.ts",
+    "build": "bun run build.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check --write ./src ./build.ts"
+  },
+  "dependencies": {
+    "@tonaljs/tonal": "^4.10.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "fflate": "^0.8.3",
+    "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.84.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "smol-toml": "^1.9.1",
+    "tailwindcss": "^4.1.11",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/bun": "latest",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  }
+}

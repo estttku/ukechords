@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru" class="dark no-transitions">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <meta name="theme-color" content="#282a36" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="UkeChords" />
+    <title>UkeChords — Ukulele Theory & Practice Workbench</title>
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="apple-touch-icon" href="./assets/icon.svg" />
+    <link rel="manifest" href="./assets/manifest.webmanifest" />
+    <script>
+      (() => {
+        try {
+          const bootTheme = localStorage.getItem('ukechords-theme-boot');
+          if (bootTheme === 'light') {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.classList.add('light');
+          }
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body class="bg-bg-primary text-fg-primary antialiased selection:bg-accent-purple selection:text-bg-primary">
+    <div id="root"></div>
+    <script type="module" src="./frontend.tsx"></script>
+  </body>
+</html>
