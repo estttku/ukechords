@@ -228,4 +228,12 @@ export const enDictionary: Record<TranslationKey, string> = {
   step_tip_mute: 'Left-hand dead-note mute rake (✕)',
   jam_builder_pick_combo_title:
     'New Fingerpicking / Hybrid Pattern (click: strings #4–#1, pinches, ↓ / ↑ / × / ● / ≋ / ⇶ / ⤸ / ✕ / —):',
+  namer_ukulele_variants: 'Ukulele Community Voicings',
+  namer_theoretical_matches: 'Theoretical Matches (Strict Notes)',
+  namer_ukulele_variants_help:
+    'Because a 4-string ukulele has limited notes and re-entrant tuning, seventh and sixth chords often omit the root (implied by vocals/context) or the 5th. For example, [2 0 2 0] spells F#dim strictly, but is widely played as D7 or Am6.',
+  namer_no_root_label: 'no root',
+  namer_no_fifth_label: 'no 5th',
+  namer_no_third_label: 'no 3rd',
+  namer_reentrant_label: 'inversion',
 };

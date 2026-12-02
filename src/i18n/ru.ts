@@ -225,6 +225,14 @@ export const ruDictionary = {
   step_tip_mute: 'Фанковое глушение струн левой рукой (Dead-Note Rake / ✕)',
   jam_builder_pick_combo_title:
     'Новый перебор / комбо (нажимайте: струны #4–#1, щипки 4+1..все 4, ↓ / ↑ / × / ● / ≋ / ⇶ / ⤸ / ✕ / —):',
+  namer_ukulele_variants: 'Укулеле-варианты',
+  namer_theoretical_matches: 'Теоретические варианты (по зажатым нотам)',
+  namer_ukulele_variants_help:
+    'На 4-струнном укулеле в септаккордах и секстаккордах часто опускают тонику (её достраивает слух или голос) либо квинту, а высокая 4-я струна G меняет привычный бас. Например, [2 0 2 0] по учебнику — F#dim, но в укулеле-школе это D7 или Am6.',
+  namer_no_root_label: 'без тоники',
+  namer_no_fifth_label: 'без квинты',
+  namer_no_third_label: 'без терции',
+  namer_reentrant_label: 'обращение',
 } as const;
 
 export type TranslationKey = keyof typeof ruDictionary;
