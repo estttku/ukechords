@@ -5,6 +5,7 @@ import { LongFretboardSvg } from '../components/LongFretboardSvg';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { detectUkuleleChordsDetailed } from '../theory/chord-namer';
+import { describeChordFullName } from '../theory/chord-substitutions';
 import { getStandardTunings } from '../utils/preset-toml';
 
 /**
@@ -175,6 +176,7 @@ export function ChordNamerView(): ReactNode {
                       <button
                         key={`${variant.symbol}-${variant.omissionType}`}
                         type="button"
+                        data-tip={describeChordFullName(variant.symbol, locale)}
                         onClick={() => openChordInLibrary(variant.symbol)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border font-code text-xs cursor-pointer ${
                           idx === 0
@@ -187,7 +189,9 @@ export function ChordNamerView(): ReactNode {
                         >
                           {variant.symbol}
                         </strong>
-                        <span className="text-fg-secondary">({detailText})</span>
+                        <span className={idx === 0 ? 'text-accent-green/90' : 'text-fg-secondary'}>
+                          ({detailText})
+                        </span>
                       </button>
                     );
                   })}
@@ -213,6 +217,7 @@ export function ChordNamerView(): ReactNode {
                     <button
                       key={name}
                       type="button"
+                      data-tip={describeChordFullName(name, locale)}
                       onClick={() => openChordInLibrary(name)}
                       className={`px-3 py-1.5 rounded border font-code text-sm cursor-pointer ${
                         detection.ukuleleVariants.length === 0 && idx === 0

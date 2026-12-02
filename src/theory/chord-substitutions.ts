@@ -187,3 +187,162 @@ export function describeIntervalLabel(intervalCode: string, locale: 'ru' | 'en')
   const dict = locale === 'ru' ? mapRu : mapEn;
   return dict[intervalCode] ?? intervalCode;
 }
+
+const NOTE_NAMES_RU: Record<string, string> = {
+  C: 'До',
+  'C#': 'До♯',
+  Db: 'Ре♭',
+  D: 'Ре',
+  'D#': 'Ре♯',
+  Eb: 'Ми♭',
+  E: 'Ми',
+  F: 'Фа',
+  'F#': 'Фа♯',
+  Gb: 'Соль♭',
+  G: 'Соль',
+  'G#': 'Соль♯',
+  Ab: 'Ля♭',
+  A: 'Ля',
+  'A#': 'Ля♯',
+  Bb: 'Си♭',
+  B: 'Си',
+};
+
+function formatNoteLocalized(noteName: string, locale: 'ru' | 'en'): string {
+  if (locale === 'en') {
+    return noteName.replace(/#/g, '♯').replace(/b/g, '♭');
+  }
+  return NOTE_NAMES_RU[noteName] ?? noteName.replace(/#/g, '♯').replace(/b/g, '♭');
+}
+
+/**
+ * Генерирует человекочитаемое полное название аккорда (включая сложные альтерации и слэш-бас) для всплывающей подсказки.
+ */
+export function describeChordFullName(chordSymbol: string, locale: 'ru' | 'en'): string {
+  const parts = chordSymbol.split('/');
+  const baseSymbol = parts.at(0) ?? chordSymbol;
+  const bassNote = parts.at(1) ?? null;
+
+  const parsed = Chord.get(baseSymbol);
+  if (parsed.empty || !parsed.tonic) {
+    return chordSymbol;
+  }
+
+  const rootLabel = formatNoteLocalized(parsed.tonic, locale);
+  let suffix = baseSymbol.slice(parsed.tonic.length);
+
+  // Выделяем базовый тип аккорда и модификаторы альтерации
+  let baseQualityRu = 'мажорное трезвучие';
+  let baseQualityEn = 'major triad';
+
+  if (suffix.startsWith('m7b5') || suffix.startsWith('ø')) {
+    baseQualityRu = 'полууменьшённый септаккорд';
+    baseQualityEn = 'half-diminished 7th';
+    suffix = suffix.replace(/^(m7b5|ø)/, '');
+  } else if (suffix.startsWith('dim7') || suffix.startsWith('o7')) {
+    baseQualityRu = 'уменьшённый септаккорд';
+    baseQualityEn = 'diminished 7th';
+    suffix = suffix.replace(/^(dim7|o7)/, '');
+  } else if (suffix.startsWith('dim') || suffix.startsWith('o')) {
+    baseQualityRu = 'уменьшённое трезвучие';
+    baseQualityEn = 'diminished triad';
+    suffix = suffix.replace(/^(dim|o)/, '');
+  } else if (suffix.startsWith('aug') || suffix.startsWith('+')) {
+    baseQualityRu = 'увеличенное трезвучие';
+    baseQualityEn = 'augmented triad';
+    suffix = suffix.replace(/^(aug|\+)/, '');
+  } else if (suffix.startsWith('maj13')) {
+    baseQualityRu = 'большой мажорный терцдецимаккорд';
+    baseQualityEn = 'major 13th';
+    suffix = suffix.slice(5);
+  } else if (suffix.startsWith('maj9')) {
+    baseQualityRu = 'большой мажорный нонаккорд';
+    baseQualityEn = 'major 9th';
+    suffix = suffix.slice(4);
+  } else if (suffix.startsWith('maj7')) {
+    baseQualityRu = 'большой мажорный септаккорд';
+    baseQualityEn = 'major 7th';
+    suffix = suffix.slice(4);
+  } else if (suffix.startsWith('m(maj7)')) {
+    baseQualityRu = 'минорный большой септаккорд';
+    baseQualityEn = 'minor-major 7th';
+    suffix = suffix.slice(7);
+  } else if (suffix.startsWith('m11')) {
+    baseQualityRu = 'минорный ундецимаккорд';
+    baseQualityEn = 'minor 11th';
+    suffix = suffix.slice(3);
+  } else if (suffix.startsWith('m9')) {
+    baseQualityRu = 'минорный нонаккорд';
+    baseQualityEn = 'minor 9th';
+    suffix = suffix.slice(2);
+  } else if (suffix.startsWith('m7')) {
+    baseQualityRu = 'малый минорный септаккорд';
+    baseQualityEn = 'minor 7th';
+    suffix = suffix.slice(2);
+  } else if (suffix.startsWith('m6')) {
+    baseQualityRu = 'минорный секстаккорд';
+    baseQualityEn = 'minor 6th';
+    suffix = suffix.slice(2);
+  } else if (suffix.startsWith('m')) {
+    baseQualityRu = 'минорное трезвучие';
+    baseQualityEn = 'minor triad';
+    suffix = suffix.slice(1);
+  } else if (suffix.startsWith('13')) {
+    baseQualityRu = 'доминантовый терцдецимаккорд';
+    baseQualityEn = 'dominant 13th';
+    suffix = suffix.slice(2);
+  } else if (suffix.startsWith('11')) {
+    baseQualityRu = 'доминантовый ундецимаккорд';
+    baseQualityEn = 'dominant 11th';
+    suffix = suffix.slice(2);
+  } else if (suffix.startsWith('9')) {
+    baseQualityRu = 'доминантовый нонаккорд';
+    baseQualityEn = 'dominant 9th';
+    suffix = suffix.slice(1);
+  } else if (suffix.startsWith('7')) {
+    baseQualityRu = 'доминантсептаккорд';
+    baseQualityEn = 'dominant 7th';
+    suffix = suffix.slice(1);
+  } else if (suffix.startsWith('6')) {
+    baseQualityRu = 'мажорный секстаккорд';
+    baseQualityEn = 'major 6th';
+    suffix = suffix.slice(1);
+  } else if (suffix === '5') {
+    baseQualityRu = 'квинтаккорд (пауэр-аккорд)';
+    baseQualityEn = 'power chord (5th)';
+    suffix = '';
+  }
+
+  // Разбираем оставшиеся альтерации и надстройки (#5, b5, #9, b9, sus4, sus2, add9, add4)
+  const modRules: Array<{ regex: RegExp; ru: string; en: string }> = Array.of(
+    { regex: /#5|\+5/, ru: 'с повышенной 5-й', en: 'sharp 5th' },
+    { regex: /b5|-5/, ru: 'с пониженной 5-й', en: 'flat 5th' },
+    { regex: /#9|\+9/, ru: 'с повышенной 9-й', en: 'sharp 9th' },
+    { regex: /b9|-9/, ru: 'с пониженной 9-й', en: 'flat 9th' },
+    { regex: /#11|\+11/, ru: 'с повышенной 11-й', en: 'sharp 11th' },
+    { regex: /b13|-13/, ru: 'с пониженной 13-й', en: 'flat 13th' },
+    { regex: /sus4/, ru: 'с задержанием 4-й (sus4)', en: 'suspended 4th' },
+    { regex: /sus2/, ru: 'с задержанием 2-й (sus2)', en: 'suspended 2nd' },
+    { regex: /add9/, ru: 'с добавленной 9-й (add9)', en: 'added 9th' },
+    { regex: /add4/, ru: 'с добавленной 4-й (add4)', en: 'added 4th' },
+    { regex: /add2/, ru: 'с добавленной 2-й (add2)', en: 'added 2nd' },
+  );
+
+  const mods: string[] = [];
+  for (const rule of modRules) {
+    if (rule.regex.test(suffix)) {
+      mods.push(locale === 'ru' ? rule.ru : rule.en);
+    }
+  }
+
+  const modText = mods.length > 0 ? ` ${mods.join(', ')}` : '';
+  const bassText = bassNote
+    ? locale === 'ru'
+      ? ` (с басом ${formatNoteLocalized(bassNote, 'ru')})`
+      : ` (over ${formatNoteLocalized(bassNote, 'en')})`
+    : '';
+
+  return locale === 'ru'
+    ? `${rootLabel} ${baseQualityRu}${modText}${bassText}`
+    : `${rootLabel} ${baseQualityEn}${modText}${bassText}`;
+}
