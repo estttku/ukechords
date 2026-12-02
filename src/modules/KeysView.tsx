@@ -45,6 +45,36 @@ const DEGREE_CADENCES = Array.of(
     label: 'Royal Road (IVmaj7 - V7 - iii7 - vi)',
     numerals: Array.of('IVmaj7', 'V7', 'iii7', 'vi'),
   },
+  {
+    id: 'passamezzo',
+    label: 'Passamezzo Moderno / Folk (I - IV - I - V)',
+    numerals: Array.of('I', 'IV', 'I', 'V'),
+  },
+  {
+    id: 'rhythm-changes',
+    label: 'Rhythm Changes A-Section (I - vi - ii - V)',
+    numerals: Array.of('I', 'vi', 'ii', 'V'),
+  },
+  {
+    id: 'andalusian-dominant',
+    label: 'Andalusian Dominant (vi - V - IV - III7)',
+    numerals: Array.of('vi', 'V', 'IV', 'III7'),
+  },
+  {
+    id: 'mixolydian-rock',
+    label: 'Mixolydian Rock Cadence (I - bVII - IV - I)',
+    numerals: Array.of('I', 'bVII', 'IV', 'I'),
+  },
+  {
+    id: 'minor-plagal',
+    label: 'Minor Plagal / Chromatic Mediant (I - III - IV - iv)',
+    numerals: Array.of('I', 'III', 'IV', 'iv'),
+  },
+  {
+    id: 'minor-blues',
+    label: 'Minor Blues Turnaround (vi7 - ii7 - vi7 - III7)',
+    numerals: Array.of('vi7', 'ii7', 'vi7', 'III7'),
+  },
 );
 
 export function KeysView(): ReactNode {

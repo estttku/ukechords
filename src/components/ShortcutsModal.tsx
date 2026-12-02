@@ -45,6 +45,17 @@ export function ShortcutsModal({ isOpen, onClose }: ShortcutsModalProps): ReactN
       descRu: 'Вернуть отменённое изменение прогрессии во вкладке «Анализатор»',
       descEn: 'Redo reverted progression change in the Analyzer module',
     },
+    {
+      keys: 'Alt + S',
+      descRu: 'Запустить или остановить автоскролл с текущей позиции во вкладке «Партитуры»',
+      descEn: 'Toggle autoscroll from current position in Song Viewer',
+    },
+    {
+      keys: 'Alt + R',
+      descRu:
+        'Установить верхнюю строку песни по центру экрана и запустить автоскролл в «Партитурах»',
+      descEn: 'Center first song line on screen and start autoscroll in Song Viewer',
+    },
   );
 
   return (

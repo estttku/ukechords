@@ -3,23 +3,31 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Contrast,
   Download,
   FilePlus,
   FolderUp,
   HelpCircle,
   Loader2,
+  Maximize2,
+  Minimize2,
   Minus,
   Pause,
   Play,
   Plus,
   Printer,
   Repeat,
+  Search,
   Square,
   Star,
   Trash2,
   Upload,
-  Volume2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FINGERPICKING_PATTERNS } from '../audio/fingerpicking-patterns';
@@ -27,12 +35,13 @@ import { jamRhythmEngine } from '../audio/rhythm-scheduler';
 import { REAL_STRUM_PATTERNS } from '../audio/strum-patterns';
 import { screenWakeLock } from '../audio/wake-lock';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
+import { MetronomeControl } from '../components/MetronomeControl';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
 import { applyCapoToChord } from '../theory/chord-substitutions';
 import { formatTextToChordProDocument, parseChordProContent } from '../theory/chordpro-parser';
-import type { LocalSheetItem } from '../types/music';
+import type { ChordVoicing, LocalSheetItem } from '../types/music';
 import { getStandardTunings } from '../utils/preset-toml';
 
 const OPEN_DEMO_SONG = `{title: Midnight Coding on the Shore (Original Demo)}
@@ -71,6 +80,11 @@ export function ChordProViewerView(): ReactNode {
   const setBpm = useAppStore((s) => s.setBpm);
   const customStrums = useAppStore((s) => s.customStrums);
   const customPicks = useAppStore((s) => s.customPicks);
+  const favorites = useAppStore((s) => s.favorites);
+  const viewerMetronomeSound = useAppStore((s) => s.viewerMetronomeSound);
+  const setViewerMetronomeSound = useAppStore((s) => s.setViewerMetronomeSound);
+  const viewerMetronomeVisual = useAppStore((s) => s.viewerMetronomeVisual);
+  const setViewerMetronomeVisual = useAppStore((s) => s.setViewerMetronomeVisual);
   const saveAnalysisResult = useAppStore((s) => s.saveAnalysisResult);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const tuningId = useAppStore((s) => s.tuningId);
@@ -106,13 +120,36 @@ export function ChordProViewerView(): ReactNode {
   const [rawText, setRawText] = useState<string>(() => initialSheet?.content ?? OPEN_DEMO_SONG);
   const [transpose, setTranspose] = useState(0);
   const [capoFret, setCapoFret] = useState(0);
-  const [selectedPopupChord, setSelectedPopupChord] = useState<string | null>(null);
+
+  // Всплывающая карточка аккорда над строкой текста (не раздвигает текст)
+  const [popupTarget, setPopupTarget] = useState<{
+    chord: string;
+    lineIdx: number;
+    segIdx: number;
+  } | null>(null);
+
+  // Настройки чтения для телефонов и планшетов
   const [autoScroll, setAutoScroll] = useState(false);
+  const [scrollSpeed, setScrollSpeed] = useState(3);
+  const [lyricFontSize, setLyricFontSize] = useState(14);
+  const [highContrast, setHighContrast] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showSongChordsPanel, setShowSongChordsPanel] = useState(true);
+
   const [showConvertPanel, setShowConvertPanel] = useState(false);
   const [showSourceHelp, setShowSourceHelp] = useState(false);
   const [isConvertingZip, setIsConvertingZip] = useState(false);
 
-  // Состояние встроенного плеера аккордов текущей песни (восстанавливается из сохранённой песни)
+  // Поиск и пагинация в блоке "Мои песни"
+  const [songSearchQuery, setSongSearchQuery] = useState('');
+  const [showAllSongs, setShowAllSongs] = useState(false);
+
+  // Сохранённые пользователем аппликатуры для текущей песни (ключ: символ аккорда, значение: "0-0-0-3")
+  const [songCustomVoicings, setSongCustomVoicings] = useState<Record<string, string>>(
+    () => initialSheet?.customVoicings ?? {},
+  );
+
+  // Состояние встроенного плеера аккордов текущей песни
   const [songPlayMode, setSongPlayMode] = useState<'strum' | 'pick'>(
     () => initialSheet?.playMode ?? 'strum',
   );
@@ -122,28 +159,195 @@ export function ChordProViewerView(): ReactNode {
   const [songPickPatternId, setSongPickPatternId] = useState<string>(
     () => initialSheet?.pickPatternId ?? 'pick-forward',
   );
-  const [songMetronome, setSongMetronome] = useState<boolean>(true);
   const [isSongPlaying, setIsSongPlaying] = useState<boolean>(false);
   const [isSongPaused, setIsSongPaused] = useState<boolean>(false);
   const [activeSongChordIndex, setActiveSongChordIndex] = useState<number>(-1);
+  const [songSubBeatIndex, setSongSubBeatIndex] = useState<number>(0);
+
+  const sheetContainerRef = useRef<HTMLElement | null>(null);
+  const firstSongLineRef = useRef<HTMLDivElement | null>(null);
+  const lastLyricLineRef = useRef<HTMLDivElement | null>(null);
+
+  // Карта отложенного удаления песен: { [sheetId]: remainingSeconds (5..0) }
+  const [pendingDeletes, setPendingDeletes] = useState<Record<string, number>>({});
+  const [collapsingIds, setCollapsingIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const activeIds = Object.keys(pendingDeletes);
+    if (activeIds.length === 0) return;
+
+    const interval = window.setInterval(() => {
+      setPendingDeletes((prev) => {
+        const next: Record<string, number> = {};
+        const finishedIds: string[] = [];
+
+        for (const [id, sec] of Object.entries(prev)) {
+          if (sec <= 1) {
+            finishedIds.push(id);
+          } else {
+            next[id] = sec - 1;
+          }
+        }
+
+        if (finishedIds.length > 0) {
+          setCollapsingIds((cPrev) => {
+            const cNext = { ...cPrev };
+            for (const fid of finishedIds) cNext[fid] = true;
+            return cNext;
+          });
+          window.setTimeout(() => {
+            for (const fid of finishedIds) {
+              deleteLocalSheet(fid);
+            }
+            setCollapsingIds((cPrev) => {
+              const cNext = { ...cPrev };
+              for (const fid of finishedIds) delete cNext[fid];
+              return cNext;
+            });
+          }, 280);
+        }
+
+        return next;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [pendingDeletes, deleteLocalSheet]);
+
+  const scheduleDeleteSheet = (id: string): void => {
+    setPendingDeletes((prev) => ({ ...prev, [id]: 5 }));
+  };
+
+  const cancelDeleteSheet = (id: string): void => {
+    setPendingDeletes((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  // Закрытие всплывающей карточки аккорда по клику в любое пустое место
+  useEffect(() => {
+    if (!popupTarget) return;
+    const handleOutsideClick = (): void => {
+      setPopupTarget(null);
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, [popupTarget]);
+
+  // Синхронизация состояния полноэкранного режима при выходе через системную клавишу Esc или жест
+  useEffect(() => {
+    const onFsChange = (): void => {
+      if (!document.fullscreenElement && isFullscreen) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, [isFullscreen]);
+
+  // Горячие клавиши автоскролла: Alt+S (старт/стоп с текущего места), Alt+R (верхняя строка по центру экрана + старт)
+  useEffect(() => {
+    const onViewerHotkeys = (e: KeyboardEvent): void => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'KeyS') {
+        e.preventDefault();
+        setAutoScroll((prev) => !prev);
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        const firstEl = firstSongLineRef.current;
+        if (firstEl) {
+          const rect = firstEl.getBoundingClientRect();
+          const lineCenterY = rect.top + rect.height / 2;
+          const viewportCenterY = window.innerHeight / 2;
+          const deltaY = lineCenterY - viewportCenterY;
+
+          if (isFullscreen && sheetContainerRef.current) {
+            sheetContainerRef.current.scrollBy({ top: deltaY, behavior: 'auto' });
+          } else {
+            window.scrollBy({ top: deltaY, behavior: 'auto' });
+          }
+        }
+        setAutoScroll(true);
+      }
+    };
+
+    window.addEventListener('keydown', onViewerHotkeys);
+    return () => window.removeEventListener('keydown', onViewerHotkeys);
+  }, [isFullscreen]);
+
+  const toggleFullscreenMode = async (): Promise<void> => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      try {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {
+        // На iPhone/iPad Safari нативный requestFullscreen может быть недоступен — сработает CSS-режим fixed inset-0
+      }
+    } else {
+      setIsFullscreen(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Игнорируем ошибку выхода
+      }
+    }
+  };
+
+  // Автоскролл с регулируемой скоростью до середины последней строки песни
   useEffect(() => {
     if (!autoScroll) {
       void screenWakeLock.release();
       return;
     }
     void screenWakeLock.request();
+    const delayMs = Math.max(12, Math.round(95 - scrollSpeed * 8));
     const timer = window.setInterval(() => {
-      window.scrollBy({ top: 1, behavior: 'auto' });
-    }, 45);
+      const lastEl = lastLyricLineRef.current;
+      if (lastEl) {
+        const rect = lastEl.getBoundingClientRect();
+        const lineCenterY = rect.top + rect.height / 2;
+        const viewportCenterY = window.innerHeight / 2;
+        if (lineCenterY <= viewportCenterY) {
+          setAutoScroll(false);
+          return;
+        }
+      }
+
+      if (isFullscreen && sheetContainerRef.current) {
+        sheetContainerRef.current.scrollBy({ top: 1, behavior: 'auto' });
+      } else {
+        window.scrollBy({ top: 1, behavior: 'auto' });
+      }
+    }, delayMs);
     return () => {
       window.clearInterval(timer);
       void screenWakeLock.release();
     };
-  }, [autoScroll]);
+  }, [autoScroll, scrollSpeed, isFullscreen]);
 
-  // Мгновенное автосохранение изменений текста и заголовка в IndexedDB
-  const handleTextChange = (nextText: string): void => {
-    setRawText(nextText);
+  // Универсальное сохранение карточки текущей песни в IndexedDB
+  const saveCurrentSheetState = (overrides?: {
+    text?: string;
+    playMode?: 'strum' | 'pick';
+    strumId?: string;
+    pickId?: string;
+    voicingsMap?: Record<string, string>;
+  }): void => {
+    const nextText = overrides?.text ?? rawText;
+    const nextMode = overrides?.playMode ?? songPlayMode;
+    const nextStrumId = overrides?.strumId ?? songPatternId;
+    const nextPickId = overrides?.pickId ?? songPickPatternId;
+    const nextVoicings = overrides?.voicingsMap ?? songCustomVoicings;
+
     const existing = localSheets.find((s) => s.id === currentId);
     const computedTitle = extractSongTitle(nextText, existing?.title ?? 'Untitled Song');
     const now = Date.now();
@@ -159,51 +363,103 @@ export function ChordProViewerView(): ReactNode {
       updatedAt: now,
       lastOpenedAt: existing?.lastOpenedAt ?? now,
       isStarred: existing?.isStarred ?? false,
-      playMode: songPlayMode,
-      strumPatternId: songPatternId,
-      pickPatternId: songPickPatternId,
-    });
-  };
-
-  /**
-   * Сохраняет выбранный режим (бой/перебор) и идентификатор рисунка в карточку текущей песни в IndexedDB.
-   */
-  const persistSongRhythmChoice = (
-    nextMode: 'strum' | 'pick',
-    nextStrumId: string,
-    nextPickId: string,
-  ): void => {
-    const existing = localSheets.find((s) => s.id === currentId);
-    const computedTitle = extractSongTitle(rawText, existing?.title ?? 'Untitled Song');
-    const now = Date.now();
-    upsertLocalSheet({
-      id: currentId,
-      title: computedTitle,
-      content: rawText,
-      updatedAt: existing?.updatedAt ?? now,
-      lastOpenedAt: existing?.lastOpenedAt ?? now,
-      isStarred: existing?.isStarred ?? false,
       playMode: nextMode,
       strumPatternId: nextStrumId,
       pickPatternId: nextPickId,
+      customVoicings: nextVoicings,
     });
   };
 
-  // Отображаем песни в порядке, зафиксированном при входе в раздел (без скачков при клике)
-  const orderedMySongs = useMemo(() => {
-    const orderMap = new Map<string, number>();
-    for (const [idx, id] of initialOrderRef.current.entries()) {
-      orderMap.set(id, idx);
-    }
-
-    return [...localSheets].sort((a, b) => {
-      const idxA = orderMap.get(a.id) ?? 9999;
-      const idxB = orderMap.get(b.id) ?? 9999;
-      return idxA - idxB;
-    });
-  }, [localSheets]);
+  const handleTextChange = (nextText: string): void => {
+    setRawText(nextText);
+    saveCurrentSheetState({ text: nextText });
+  };
 
   const parsedLines = useMemo(() => parseChordProContent(rawText, transpose), [rawText, transpose]);
+
+  /**
+   * Возвращает отсортированный список аппликатур для аккорда, ставя лайкнутые в текущем строе на первое место.
+   */
+  const getPrioritizedVoicings = (chordSymbol: string): ChordVoicing[] => {
+    const generated = generateChordVoicings(chordSymbol, activeStrings, 10);
+    if (generated.length <= 1) return generated;
+
+    const likedFretsSet = new Set(
+      favorites
+        .filter((f) => f.symbol === chordSymbol && f.tuningId === tuningId)
+        .map((f) => f.frets.join('-')),
+    );
+
+    if (likedFretsSet.size === 0) return generated;
+
+    const liked: ChordVoicing[] = [];
+    const regular: ChordVoicing[] = [];
+    for (const v of generated) {
+      if (likedFretsSet.has(v.frets.join('-'))) {
+        liked.push(v);
+      } else {
+        regular.push(v);
+      }
+    }
+    return Array.of(...liked, ...regular);
+  };
+
+  /**
+   * Возвращает активную аппликатуру для аккорда с учётом выбора пользователя для этой песни.
+   */
+  const resolveChordVoicingForSong = (
+    chordSymbol: string,
+  ): {
+    voicing: ChordVoicing | null;
+    allVoicings: ChordVoicing[];
+    currentIndex: number;
+  } => {
+    const all = getPrioritizedVoicings(chordSymbol);
+    if (all.length === 0) {
+      return { voicing: null, allVoicings: [], currentIndex: 0 };
+    }
+    const savedFretsStr = songCustomVoicings[chordSymbol];
+    if (savedFretsStr) {
+      const foundIdx = all.findIndex((v) => v.frets.join('-') === savedFretsStr);
+      if (foundIdx >= 0) {
+        return { voicing: all.at(foundIdx) ?? null, allVoicings: all, currentIndex: foundIdx };
+      }
+    }
+    return { voicing: all.at(0) ?? null, allVoicings: all, currentIndex: 0 };
+  };
+
+  /**
+   * Переключает вариацию аппликатуры аккорда (< или >) и сохраняет выбор для текущей песни в базу.
+   */
+  const cycleChordVoicingForSong = (chordSymbol: string, delta: -1 | 1): void => {
+    const { allVoicings, currentIndex } = resolveChordVoicingForSong(chordSymbol);
+    if (allVoicings.length <= 1) return;
+    const nextIdx = (currentIndex + delta + allVoicings.length) % allVoicings.length;
+    const chosen = allVoicings.at(nextIdx);
+    if (!chosen) return;
+
+    const nextMap = { ...songCustomVoicings, [chordSymbol]: chosen.frets.join('-') };
+    setSongCustomVoicings(nextMap);
+    saveCurrentSheetState({ voicingsMap: nextMap });
+  };
+
+  // Уникальные аккорды текущей песни (с учётом транспонирования и каподастра) для панели над текстом
+  const uniqueSongChords = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const line of parsedLines) {
+      if (line.type !== 'lyric') continue;
+      for (const seg of line.segments) {
+        if (!seg.chord) continue;
+        const effective = applyCapoToChord(seg.chord, capoFret);
+        if (!seen.has(effective)) {
+          seen.add(effective);
+          list.push(effective);
+        }
+      }
+    }
+    return list;
+  }, [parsedLines, capoFret]);
 
   // Линейный список всех аккордов песни с привязкой к координатам в тексте для подсветки при проигрывании
   const songChordSequence = useMemo(() => {
@@ -262,6 +518,7 @@ export function ChordProViewerView(): ReactNode {
       setIsSongPlaying(false);
       setIsSongPaused(false);
       setActiveSongChordIndex(-1);
+      setSongSubBeatIndex(0);
       return;
     }
 
@@ -271,7 +528,7 @@ export function ChordProViewerView(): ReactNode {
       id: `song-bar-${item.barIdx}`,
       symbol: item.symbol,
       roman: '•',
-      voicing: generateChordVoicings(item.symbol, activeStrings, 8).at(0) ?? null,
+      voicing: resolveChordVoicingForSong(item.symbol).voicing,
     }));
 
     setIsSongPlaying(true);
@@ -286,9 +543,10 @@ export function ChordProViewerView(): ReactNode {
       customSteps: resolvedSongCustomStrum,
       customPickSeq: resolvedSongCustomPick,
       tuningStrings: activeStrings,
-      metronomeEnabled: songMetronome,
+      metronomeEnabled: viewerMetronomeSound,
       onTick: (state) => {
         setActiveSongChordIndex(state.barIndex);
+        setSongSubBeatIndex(state.subBeatIndex);
       },
     });
   };
@@ -304,17 +562,56 @@ export function ChordProViewerView(): ReactNode {
     }
   };
 
-  const handleToggleSongMetronome = (): void => {
-    const next = !songMetronome;
-    setSongMetronome(next);
+  const handleToggleSongMetronomeSound = (): void => {
+    const next = !viewerMetronomeSound;
+    setViewerMetronomeSound(next);
     jamRhythmEngine.setMetronomeEnabled(next);
   };
 
-  const popupVoicing = useMemo(() => {
-    if (!selectedPopupChord) return null;
-    const shapeChord = applyCapoToChord(selectedPopupChord, capoFret);
-    return generateChordVoicings(shapeChord, activeStrings, 10).at(0) ?? null;
-  }, [selectedPopupChord, capoFret, activeStrings]);
+  // Поиск и ранжирование в блоке "Мои песни" (заголовок важнее текста, звёздочка выше при равном совпадении)
+  const filteredMySongs = useMemo(() => {
+    const orderMap = new Map<string, number>();
+    for (const [idx, id] of initialOrderRef.current.entries()) {
+      orderMap.set(id, idx);
+    }
+
+    const q = songSearchQuery.trim().toLowerCase();
+    if (!q) {
+      return [...localSheets].sort((a, b) => {
+        const idxA = orderMap.get(a.id) ?? 9999;
+        const idxB = orderMap.get(b.id) ?? 9999;
+        return idxA - idxB;
+      });
+    }
+
+    const scored = localSheets
+      .map((sheet) => {
+        const titleMatch = sheet.title.toLowerCase().includes(q);
+        const bodyMatch = sheet.content.toLowerCase().includes(q);
+        if (!titleMatch && !bodyMatch) return null;
+
+        // Приоритет: 1 — совпадение в заголовке, 0 — только в тексте
+        const matchRank = titleMatch ? 1 : 0;
+        const starRank = sheet.isStarred ? 1 : 0;
+        return { sheet, matchRank, starRank };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    scored.sort((a, b) => {
+      if (a.matchRank !== b.matchRank) return b.matchRank - a.matchRank;
+      if (a.starRank !== b.starRank) return b.starRank - a.starRank;
+      const idxA = orderMap.get(a.sheet.id) ?? 9999;
+      const idxB = orderMap.get(b.sheet.id) ?? 9999;
+      return idxA - idxB;
+    });
+
+    return scored.map((s) => s.sheet);
+  }, [localSheets, songSearchQuery]);
+
+  const visibleMySongs =
+    songSearchQuery.trim().length > 0 || showAllSongs
+      ? filteredMySongs
+      : filteredMySongs.slice(0, 15);
 
   const handleFileImport = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.item(0);
@@ -326,6 +623,7 @@ export function ChordProViewerView(): ReactNode {
     setCurrentId(newId);
     setRawText(text);
     setTranspose(0);
+    setSongCustomVoicings({});
     initialOrderRef.current = Array.of(newId, ...initialOrderRef.current);
     upsertLocalSheet({
       id: newId,
@@ -345,6 +643,7 @@ export function ChordProViewerView(): ReactNode {
     setCurrentId(newId);
     setRawText(template);
     setTranspose(0);
+    setSongCustomVoicings({});
     initialOrderRef.current = Array.of(newId, ...initialOrderRef.current);
     upsertLocalSheet({
       id: newId,
@@ -366,9 +665,6 @@ export function ChordProViewerView(): ReactNode {
     URL.revokeObjectURL(url);
   };
 
-  /**
-   * Упаковывает все сохранённые песни в один ZIP-архив с помощью fflate.
-   */
   const handleExportAllZip = (): void => {
     if (localSheets.length === 0) return;
     const archiveEntries: Record<string, Uint8Array> = {};
@@ -386,9 +682,6 @@ export function ChordProViewerView(): ReactNode {
     URL.revokeObjectURL(url);
   };
 
-  /**
-   * Распаковывает ZIP-архив с песнями и добавляет их в "Мои песни".
-   */
   const handleImportAllZip = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.item(0);
     if (!file) return;
@@ -418,9 +711,6 @@ export function ChordProViewerView(): ReactNode {
     }
   };
 
-  /**
-   * Извлекает все аккорды из текущей песни (с учётом транспонирования и каподастра) и открывает их в Джем-лупере.
-   */
   const handleSendSongToLooper = (): void => {
     const songChords: string[] = [];
     for (const line of parsedLines) {
@@ -450,25 +740,19 @@ export function ChordProViewerView(): ReactNode {
         notes: [],
         soloScales: [],
         commonNotesWithNext: [],
-        selectedVoicing: generateChordVoicings(sym, activeStrings, 8).at(0) ?? null,
+        selectedVoicing: resolveChordVoicingForSong(sym).voicing,
         allVoicings: [],
       })),
     });
     setActiveTab('jam');
   };
 
-  /**
-   * Конвертирует текущий текст песни в формат ChordPro (.cho) и сохраняет.
-   */
   const handleConvertCurrentToCho = (): void => {
     const existing = localSheets.find((s) => s.id === currentId);
     const converted = formatTextToChordProDocument(rawText, existing?.title ?? 'Untitled Song');
     handleTextChange(converted);
   };
 
-  /**
-   * Принимает ZIP-архив с текстовыми песнями, показывает лоадер на 5 секунд, конвертирует каждую в .cho и скачивает готовый ZIP-архив.
-   */
   const handleBatchConvertZip = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.item(0);
     if (!file) return;
@@ -491,8 +775,7 @@ export function ChordProViewerView(): ReactNode {
 
       if (Object.keys(convertedEntries).length === 0) return;
 
-      // Показываем индикатор процесса минимум 5 секунд, чтобы пользователь видел завершение конвертации
-      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      await new Promise((resolve) => window.setTimeout(resolve, 3000));
 
       const zipped = zipSync(convertedEntries, { level: 6 });
       const blob = new Blob(Array.of(zipped), { type: 'application/zip' });
@@ -519,6 +802,7 @@ export function ChordProViewerView(): ReactNode {
       )}
 
       <section className="no-print p-3.5 rounded border border-border-subtle bg-bg-secondary space-y-3">
+        {/* Первая линия кнопок */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -540,6 +824,25 @@ export function ChordProViewerView(): ReactNode {
                 className="hidden"
               />
             </label>
+
+            <button
+              type="button"
+              onClick={handleExportCho}
+              title={t('viewer_download_btn')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t('viewer_download_btn')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowConvertPanel(!showConvertPanel)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-accent-cyan hover:border-accent-cyan cursor-pointer"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>{t('viewer_convert_btn')}</span>
+            </button>
 
             <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2.5 py-1.5 font-code text-xs">
               <span className="text-fg-muted">{t('viewer_capo')}:</span>
@@ -584,48 +887,16 @@ export function ChordProViewerView(): ReactNode {
 
             <button
               type="button"
-              onClick={() => setAutoScroll(!autoScroll)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border font-code text-xs cursor-pointer ${
-                autoScroll
-                  ? 'border-accent-green bg-accent-green/15 text-accent-green'
-                  : 'border-border-subtle bg-bg-tertiary text-fg-primary'
-              }`}
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{t('viewer_autoscroll')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCho}
-              title="Скачать .cho"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>.cho</span>
-            </button>
-
-            <button
-              type="button"
               onClick={handleSendSongToLooper}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-accent-orange text-bg-primary font-code text-xs font-bold hover:opacity-90 cursor-pointer"
             >
               <Repeat className="w-3.5 h-3.5" />
               <span>{t('viewer_send_to_jam')}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setShowConvertPanel(!showConvertPanel)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-accent-cyan hover:border-accent-cyan cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>{t('viewer_convert_btn')}</span>
-            </button>
           </div>
         </div>
 
-        {/* Вторая линия кнопок: встроенный плеер аккордов текущей песни */}
+        {/* Вторая линия кнопок: встроенный плеер, визуальный метроном */}
         <div className="pt-2.5 border-t border-border-subtle/70 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -688,18 +959,14 @@ export function ChordProViewerView(): ReactNode {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleSongMetronome}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border font-code text-xs cursor-pointer ${
-                songMetronome
-                  ? 'border-accent-orange bg-accent-orange/15 text-accent-orange font-semibold'
-                  : 'border-border-subtle bg-bg-primary text-fg-muted hover:text-fg-primary'
-              }`}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>{t('jam_metronome')}</span>
-            </button>
+            <MetronomeControl
+              soundEnabled={viewerMetronomeSound}
+              visualEnabled={viewerMetronomeVisual}
+              isPlaying={isSongPlaying && !isSongPaused}
+              subBeatIndex={songSubBeatIndex}
+              onToggleSound={handleToggleSongMetronomeSound}
+              onToggleVisual={() => setViewerMetronomeVisual(!viewerMetronomeVisual)}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -708,7 +975,7 @@ export function ChordProViewerView(): ReactNode {
                 type="button"
                 onClick={() => {
                   setSongPlayMode('strum');
-                  persistSongRhythmChoice('strum', songPatternId, songPickPatternId);
+                  saveCurrentSheetState({ playMode: 'strum' });
                 }}
                 className={`px-2.5 py-1 rounded cursor-pointer ${
                   songPlayMode === 'strum'
@@ -722,7 +989,7 @@ export function ChordProViewerView(): ReactNode {
                 type="button"
                 onClick={() => {
                   setSongPlayMode('pick');
-                  persistSongRhythmChoice('pick', songPatternId, songPickPatternId);
+                  saveCurrentSheetState({ playMode: 'pick' });
                 }}
                 className={`px-2.5 py-1 rounded cursor-pointer ${
                   songPlayMode === 'pick'
@@ -744,9 +1011,9 @@ export function ChordProViewerView(): ReactNode {
                   onChange={(e) => {
                     const nextId = e.target.value;
                     setSongPatternId(nextId);
-                    persistSongRhythmChoice('strum', nextId, songPickPatternId);
+                    saveCurrentSheetState({ strumId: nextId });
                   }}
-                  className="bg-bg-primary text-accent-purple font-bold outline-none cursor-pointer max-w-[240px]"
+                  className="bg-bg-primary text-accent-purple font-bold outline-none cursor-pointer max-w-[220px]"
                 >
                   {customStrums.map((pat) => (
                     <option
@@ -757,7 +1024,7 @@ export function ChordProViewerView(): ReactNode {
                       ★ {pat.name}
                     </option>
                   ))}
-                  {REAL_STRUM_PATTERNS.filter((p) => p.id !== 'custom').map((pat) => (
+                  {REAL_STRUM_PATTERNS.map((pat) => (
                     <option key={pat.id} value={pat.id} className="bg-bg-secondary text-fg-primary">
                       {pat.name}
                     </option>
@@ -769,9 +1036,9 @@ export function ChordProViewerView(): ReactNode {
                   onChange={(e) => {
                     const nextId = e.target.value;
                     setSongPickPatternId(nextId);
-                    persistSongRhythmChoice('pick', songPatternId, nextId);
+                    saveCurrentSheetState({ pickId: nextId });
                   }}
-                  className="bg-bg-primary text-accent-cyan font-bold outline-none cursor-pointer max-w-[240px]"
+                  className="bg-bg-primary text-accent-cyan font-bold outline-none cursor-pointer max-w-[220px]"
                 >
                   {customPicks.map((pat) => (
                     <option
@@ -790,6 +1057,74 @@ export function ChordProViewerView(): ReactNode {
                 </select>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Третья компактная панель для мобильных и планшетов: Автоскролл + скорость, Размер шрифта, Высокий контраст, Во весь экран */}
+        <div className="pt-2.5 border-t border-border-subtle/70 flex flex-wrap items-center justify-between gap-2.5 font-code text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoScroll(!autoScroll)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${
+                autoScroll
+                  ? 'border-accent-green bg-accent-green/15 text-accent-green font-semibold'
+                  : 'border-border-subtle bg-bg-primary text-fg-primary'
+              }`}
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{t('viewer_autoscroll')}</span>
+            </button>
+
+            <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2 py-1">
+              <span className="text-fg-muted text-[11px]">{t('viewer_scroll_speed')}:</span>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                value={scrollSpeed}
+                onChange={(e) => setScrollSpeed(Number(e.target.value))}
+                className="w-20 accent-accent-green cursor-pointer"
+              />
+              <span className="text-accent-green font-bold w-4 text-center">{scrollSpeed}</span>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2 py-1">
+              <span className="text-fg-muted text-[11px]">{t('viewer_font_size')}:</span>
+              <input
+                type="range"
+                min={12}
+                max={26}
+                value={lyricFontSize}
+                onChange={(e) => setLyricFontSize(Number(e.target.value))}
+                className="w-20 accent-accent-cyan cursor-pointer"
+              />
+              <span className="text-accent-cyan font-bold w-6 text-center">{lyricFontSize}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHighContrast(!highContrast)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${
+                highContrast
+                  ? 'border-white bg-black text-white font-bold'
+                  : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan'
+              }`}
+            >
+              <Contrast className="w-3.5 h-3.5" />
+              <span>{t('viewer_high_contrast')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreenMode()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-accent-purple hover:border-accent-purple font-semibold cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>{t('viewer_fullscreen')}</span>
+            </button>
           </div>
         </div>
 
@@ -845,119 +1180,345 @@ export function ChordProViewerView(): ReactNode {
             value={rawText}
             onChange={(e) => handleTextChange(e.target.value)}
             rows={14}
-            className="w-full flex-1 p-3 rounded border border-border-subtle bg-bg-primary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan resize-y"
+            className="w-full flex-1 p-3 rounded border border-border-subtle bg-bg-primary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan resize-none"
           />
         </section>
 
-        {/* Область партитуры (при печати — только чёрно-белый текст с аккордами) */}
-        <section className="lg:col-span-2 p-4 sm:p-6 rounded border border-border-subtle bg-bg-secondary space-y-3 relative print-bw-clean print-sheet-container">
-          <div className="no-print flex justify-end mb-1">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              title={t('viewer_print')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('viewer_print')}</span>
-            </button>
-          </div>
-
-          {selectedPopupChord && popupVoicing && (
-            <div className="no-print float-right ml-4 mb-2 p-2 rounded border border-accent-purple bg-bg-primary">
-              <div className="flex justify-end">
+        {/* Область партитуры (Высокий контраст, Полноэкранный режим на телефоне/планшете и печать A4) */}
+        <section
+          ref={sheetContainerRef}
+          className={`lg:col-span-2 p-4 sm:p-6 rounded border space-y-3 relative print-bw-clean print-sheet-container ${
+            isFullscreen
+              ? 'fixed inset-0 z-50 overflow-y-auto rounded-none border-none p-4 sm:p-8'
+              : ''
+          } ${
+            highContrast
+              ? 'bg-[#000000] text-[#ffffff] border-white/40'
+              : 'bg-bg-secondary border-border-subtle'
+          }`}
+        >
+          {isFullscreen ? (
+            <div className="no-print sticky top-0 z-40 mb-3 p-2 rounded border border-border-strong bg-bg-secondary/95 backdrop-blur flex flex-wrap items-center justify-between gap-2 font-code text-xs shadow-lg">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedPopupChord(null)}
-                  className="font-code text-[10px] text-fg-muted hover:text-accent-red cursor-pointer"
+                  onClick={() => void handleToggleSongPlay()}
+                  className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
+                    isSongPlaying
+                      ? 'bg-accent-red text-bg-primary'
+                      : 'bg-accent-green text-bg-primary'
+                  }`}
                 >
-                  [×]
+                  {isSongPlaying ? t('jam_stop') : t('jam_play')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoScroll(!autoScroll)}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    autoScroll
+                      ? 'border-accent-green bg-accent-green/15 text-accent-green font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary'
+                  }`}
+                >
+                  {t('viewer_autoscroll')} ({scrollSpeed})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLyricFontSize((s) => Math.max(12, s - 2))}
+                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLyricFontSize((s) => Math.min(26, s + 2))}
+                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHighContrast(!highContrast)}
+                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                >
+                  <Contrast className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <ChordDiagramSvg
-                symbol={applyCapoToChord(selectedPopupChord, capoFret)}
-                voicing={popupVoicing}
-                tuningStrings={activeStrings}
-                leftHanded={leftHanded}
-                compact
-                showLike
-              />
+
+              <button
+                type="button"
+                onClick={() => void toggleFullscreenMode()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-accent-red text-bg-primary font-bold cursor-pointer"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>{t('viewer_exit_fullscreen')}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="no-print flex items-center justify-between gap-2 mb-1">
+              {uniqueSongChords.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSongChordsPanel(!showSongChordsPanel)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
+                    highContrast
+                      ? 'border-white/50 bg-[#000000] text-[#ffffff] hover:border-white'
+                      : 'border-border-subtle bg-bg-tertiary text-accent-cyan hover:border-accent-cyan'
+                  }`}
+                >
+                  {showSongChordsPanel ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {t('viewer_song_chords_panel')} ({uniqueSongChords.length})
+                  </span>
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <button
+                type="button"
+                onClick={() => window.print()}
+                title={t('viewer_print')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
+                  highContrast
+                    ? 'border-white/50 bg-[#000000] text-[#ffffff] hover:border-white'
+                    : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-purple'
+                }`}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t('viewer_print')}</span>
+              </button>
             </div>
           )}
 
-          {parsedLines.map((line, lineIdx) => {
-            if (line.type === 'empty') {
-              return <div key={`empty-${lineIdx}`} className="h-3 print-empty-line" />;
-            }
-            if (line.type === 'meta') {
+          {!isFullscreen && showSongChordsPanel && uniqueSongChords.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-3 print-bw-clean print-song-chords-strip">
+              {uniqueSongChords.map((chordSym) => {
+                const { voicing, allVoicings, currentIndex } = resolveChordVoicingForSong(chordSym);
+                if (!voicing) return null;
+
+                return (
+                  <div
+                    key={`panel-chord-${chordSym}`}
+                    className="inline-flex flex-col items-center print-bw-clean"
+                  >
+                    <ChordDiagramSvg
+                      symbol={chordSym}
+                      voicing={voicing}
+                      tuningStrings={activeStrings}
+                      leftHanded={leftHanded}
+                      ultraCompact
+                      showLike
+                      highContrast={highContrast}
+                    />
+                    {allVoicings.length > 1 && (
+                      <div
+                        className={`no-print mt-1 inline-flex items-center gap-1 font-code text-[10px] ${
+                          highContrast ? 'text-[#ffffff]' : 'text-fg-secondary'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => cycleChordVoicingForSong(chordSym, -1)}
+                          className={`p-0.5 cursor-pointer ${
+                            highContrast ? 'hover:text-white/70' : 'hover:text-accent-cyan'
+                          }`}
+                        >
+                          <ChevronLeft className="w-3 h-3" />
+                        </button>
+                        <span>
+                          {currentIndex + 1}/{allVoicings.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => cycleChordVoicingForSong(chordSym, 1)}
+                          className={`p-0.5 cursor-pointer ${
+                            highContrast ? 'hover:text-white/70' : 'hover:text-accent-cyan'
+                          }`}
+                        >
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Текст песни с аккордами и всплывающей поверх текста карточкой */}
+          {(() => {
+            const firstContentLineIdx = parsedLines.findIndex((l) => l.type !== 'empty');
+            return parsedLines.map((line, lineIdx) => {
+              const isFirstLine = lineIdx === firstContentLineIdx;
+              const isLastLine = lineIdx === parsedLines.length - 1;
+
+              if (line.type === 'empty') {
+                return <div key={`empty-${lineIdx}`} className="h-3 print-empty-line" />;
+              }
+              if (line.type === 'meta') {
+                const localizedMetaKey =
+                  line.metaKey === 'key' ? t('viewer_meta_key_label') : line.metaKey;
+                return (
+                  <div
+                    key={`meta-${lineIdx}`}
+                    ref={isFirstLine ? firstSongLineRef : isLastLine ? lastLyricLineRef : undefined}
+                    style={{ fontSize: `${lyricFontSize + 2}px` }}
+                    className={`font-code font-bold ${
+                      highContrast ? 'text-[#ffffff]' : 'text-accent-purple'
+                    }`}
+                  >
+                    {line.metaKey === 'title'
+                      ? line.metaValue
+                      : `[${localizedMetaKey}: ${line.metaValue}]`}
+                  </div>
+                );
+              }
               return (
                 <div
-                  key={`meta-${lineIdx}`}
-                  className="font-code text-sm font-bold text-accent-purple"
+                  key={`lyric-${lineIdx}`}
+                  ref={isFirstLine ? firstSongLineRef : isLastLine ? lastLyricLineRef : undefined}
+                  className="flex flex-wrap items-end leading-relaxed print-lyric-line"
                 >
-                  {line.metaKey === 'title'
-                    ? line.metaValue
-                    : `[${line.metaKey}: ${line.metaValue}]`}
+                  {line.segments.map((seg, segIdx) => {
+                    const displayChord = seg.chord ? applyCapoToChord(seg.chord, capoFret) : null;
+                    const activeCoords =
+                      isSongPlaying && activeSongChordIndex >= 0
+                        ? songChordSequence.at(activeSongChordIndex)
+                        : undefined;
+                    const isCurrentChord =
+                      activeCoords !== undefined &&
+                      activeCoords.lineIdx === lineIdx &&
+                      activeCoords.segIdx === segIdx;
+
+                    const isPopupOpenHere =
+                      popupTarget !== null &&
+                      popupTarget.lineIdx === lineIdx &&
+                      popupTarget.segIdx === segIdx &&
+                      displayChord !== null;
+
+                    return (
+                      <span
+                        key={`seg-${segIdx}`}
+                        className="relative inline-flex flex-col mr-0.5 print-lyric-line"
+                      >
+                        {isPopupOpenHere &&
+                          displayChord &&
+                          (() => {
+                            const { voicing, allVoicings, currentIndex } =
+                              resolveChordVoicingForSong(displayChord);
+                            if (!voicing) return null;
+
+                            return (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className={`no-print absolute bottom-full left-0 mb-1.5 z-50 p-2 rounded border shadow-2xl flex flex-col items-center ${
+                                  highContrast
+                                    ? 'border-white bg-[#000000] text-[#ffffff]'
+                                    : 'border-accent-purple bg-bg-secondary'
+                                }`}
+                              >
+                                <ChordDiagramSvg
+                                  symbol={displayChord}
+                                  voicing={voicing}
+                                  tuningStrings={activeStrings}
+                                  leftHanded={leftHanded}
+                                  compact
+                                  showLike
+                                  highContrast={highContrast}
+                                />
+                                {allVoicings.length > 1 && (
+                                  <div
+                                    className={`mt-1.5 inline-flex items-center gap-2 font-code text-xs ${
+                                      highContrast ? 'text-[#ffffff]' : 'text-fg-primary'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => cycleChordVoicingForSong(displayChord, -1)}
+                                      className={`p-0.5 rounded cursor-pointer ${
+                                        highContrast
+                                          ? 'bg-white/15 hover:bg-white/25'
+                                          : 'bg-bg-tertiary hover:text-accent-cyan'
+                                      }`}
+                                    >
+                                      <ChevronLeft className="w-3.5 h-3.5" />
+                                    </button>
+                                    <span className="font-bold">
+                                      {currentIndex + 1}/{allVoicings.length}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => cycleChordVoicingForSong(displayChord, 1)}
+                                      className={`p-0.5 rounded cursor-pointer ${
+                                        highContrast
+                                          ? 'bg-white/15 hover:bg-white/25'
+                                          : 'bg-bg-tertiary hover:text-accent-cyan'
+                                      }`}
+                                    >
+                                      <ChevronRight className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                        <span className="h-5 flex items-center print-chord-slot">
+                          {displayChord && (
+                            <button
+                              type="button"
+                              style={{ fontSize: `${Math.max(11, lyricFontSize - 1)}px` }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (isPopupOpenHere) {
+                                  setPopupTarget(null);
+                                } else {
+                                  setPopupTarget({ chord: displayChord, lineIdx, segIdx });
+                                }
+                              }}
+                              className={`font-code font-bold cursor-pointer px-1 rounded transition-colors print-chord-slot ${
+                                isCurrentChord
+                                  ? 'bg-accent-green text-bg-primary shadow-sm'
+                                  : highContrast
+                                    ? 'text-[#8be9fd] hover:text-[#ffb86c]'
+                                    : 'text-accent-cyan hover:text-accent-orange'
+                              }`}
+                            >
+                              {displayChord}
+                            </button>
+                          )}
+                        </span>
+                        <span
+                          style={{ fontSize: `${lyricFontSize}px` }}
+                          className={`font-code whitespace-pre print-lyric-text ${
+                            highContrast ? 'text-[#ffffff]' : 'text-fg-primary'
+                          }`}
+                        >
+                          {seg.text || ' '}
+                        </span>
+                      </span>
+                    );
+                  })}
                 </div>
               );
-            }
-            return (
-              <div
-                key={`lyric-${lineIdx}`}
-                className="flex flex-wrap items-end leading-relaxed print-lyric-line"
-              >
-                {line.segments.map((seg, segIdx) => {
-                  const displayChord = seg.chord ? applyCapoToChord(seg.chord, capoFret) : null;
-                  const activeCoords =
-                    isSongPlaying && activeSongChordIndex >= 0
-                      ? songChordSequence.at(activeSongChordIndex)
-                      : undefined;
-                  const isCurrentChord =
-                    activeCoords !== undefined &&
-                    activeCoords.lineIdx === lineIdx &&
-                    activeCoords.segIdx === segIdx;
-
-                  return (
-                    <span
-                      key={`seg-${segIdx}`}
-                      className="inline-flex flex-col mr-0.5 print-lyric-line"
-                    >
-                      <span className="h-5 flex items-center print-chord-slot">
-                        {displayChord && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPopupChord(seg.chord)}
-                            className={`font-code text-xs font-bold cursor-pointer px-1 rounded transition-colors print-chord-slot ${
-                              isCurrentChord
-                                ? 'bg-accent-green text-bg-primary shadow-sm'
-                                : 'text-accent-cyan hover:text-accent-orange'
-                            }`}
-                          >
-                            {displayChord}
-                          </button>
-                        )}
-                      </span>
-                      <span className="font-code text-sm whitespace-pre text-fg-primary print-lyric-text">
-                        {seg.text || ' '}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-            );
-          })}
+            });
+          })()}
         </section>
       </div>
-
-      {/* Нижний блок "Мои песни" — по 1 песне на строку + экспорт/импорт ZIP */}
+      {/* Нижний блок "Мои песни" — поиск во всю ширину, первые 15 песен и кнопка "Все песни" */}
       <section className="no-print p-4 rounded border border-border-subtle bg-bg-secondary space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-code text-xs font-bold text-accent-cyan">
-            {t('viewer_my_songs')} ({orderedMySongs.length})
+            {t('viewer_my_songs')} ({filteredMySongs.length})
           </h3>
 
           <div className="flex items-center gap-2">
-            {orderedMySongs.length > 0 && (
+            {localSheets.length > 0 && (
               <button
                 type="button"
                 onClick={handleExportAllZip}
@@ -980,69 +1541,134 @@ export function ChordProViewerView(): ReactNode {
           </div>
         </div>
 
-        {orderedMySongs.length === 0 ? (
+        {localSheets.length > 0 && (
+          <div className="relative w-full">
+            <Search className="w-3.5 h-3.5 text-fg-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={songSearchQuery}
+              onChange={(e) => setSongSearchQuery(e.target.value)}
+              placeholder={t('viewer_search_songs')}
+              className="w-full pl-9 pr-8 py-2 rounded border border-border-subtle bg-bg-primary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan"
+            />
+            {songSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setSongSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-muted hover:text-accent-red cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {visibleMySongs.length === 0 ? (
           <p className="font-code text-xs text-fg-muted py-2">
             {locale === 'ru'
-              ? 'Сохранённых песен пока нет. Нажмите «Новая песня» или откройте файл с диска.'
-              : 'No saved songs yet. Click "New Song" or open a local file.'}
+              ? 'Сохранённых песен пока нет. Нажмите «Создать песню» или откройте файл с диска.'
+              : 'No saved songs yet. Click "Create Song" or open a local file.'}
           </p>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {orderedMySongs.map((sh) => {
+            {visibleMySongs.map((sh) => {
               const isSelected = currentId === sh.id;
+              const deleteSecondsLeft = pendingDeletes[sh.id];
+              const isPendingDelete = deleteSecondsLeft !== undefined;
+              const isCollapsing = collapsingIds[sh.id] === true;
+
               return (
                 <div
                   key={sh.id}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded border font-code text-xs ${
-                    isSelected
-                      ? 'border-accent-purple bg-bg-tertiary text-fg-primary font-semibold'
-                      : 'border-border-subtle bg-bg-primary text-fg-secondary hover:border-border-strong'
+                  className={`w-full overflow-hidden transition-all duration-300 ${
+                    isCollapsing ? 'max-h-0 opacity-0 my-0 py-0' : 'max-h-14 opacity-100'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleStarSheet(sh.id)}
-                    title="В избранное"
-                    className={`mr-2.5 cursor-pointer ${
-                      sh.isStarred ? 'text-accent-yellow' : 'text-fg-muted hover:text-accent-yellow'
+                  <div
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded border font-code text-xs transition-colors ${
+                      isPendingDelete
+                        ? 'border-border-subtle/50 bg-bg-primary/40 text-fg-muted opacity-65'
+                        : isSelected
+                          ? 'border-accent-purple bg-bg-tertiary text-fg-primary font-semibold'
+                          : 'border-border-subtle bg-bg-primary text-fg-secondary hover:border-border-strong'
                     }`}
                   >
-                    <Star className="w-3.5 h-3.5" fill={sh.isStarred ? 'currentColor' : 'none'} />
-                  </button>
+                    {isPendingDelete ? (
+                      <div className="w-full flex items-center justify-between gap-2">
+                        <span>{t('viewer_song_deleted')}</span>
+                        <button
+                          type="button"
+                          onClick={() => cancelDeleteSheet(sh.id)}
+                          className="text-accent-red/80 hover:text-accent-red font-semibold hover:underline cursor-pointer"
+                        >
+                          {t('viewer_undo_delete')} ({deleteSecondsLeft})
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleStarSheet(sh.id)}
+                          title="В избранное"
+                          className={`mr-2.5 cursor-pointer ${
+                            sh.isStarred
+                              ? 'text-accent-yellow'
+                              : 'text-fg-muted hover:text-accent-yellow'
+                          }`}
+                        >
+                          <Star
+                            className="w-3.5 h-3.5"
+                            fill={sh.isStarred ? 'currentColor' : 'none'}
+                          />
+                        </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isSongPlaying) {
-                        jamRhythmEngine.stop();
-                        setIsSongPlaying(false);
-                        setIsSongPaused(false);
-                        setActiveSongChordIndex(-1);
-                      }
-                      markSheetOpened(sh.id);
-                      setCurrentId(sh.id);
-                      setRawText(sh.content);
-                      setTranspose(0);
-                      setSongPlayMode(sh.playMode ?? 'strum');
-                      setSongPatternId(sh.strumPatternId ?? 'island');
-                      setSongPickPatternId(sh.pickPatternId ?? 'pick-forward');
-                    }}
-                    className="truncate text-left flex-1 cursor-pointer"
-                  >
-                    {sh.title}
-                  </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSongPlaying) {
+                              jamRhythmEngine.stop();
+                              setIsSongPlaying(false);
+                              setIsSongPaused(false);
+                              setActiveSongChordIndex(-1);
+                            }
+                            markSheetOpened(sh.id);
+                            setCurrentId(sh.id);
+                            setRawText(sh.content);
+                            setTranspose(0);
+                            setSongCustomVoicings(sh.customVoicings ?? {});
+                            setSongPlayMode(sh.playMode ?? 'strum');
+                            setSongPatternId(sh.strumPatternId ?? 'island');
+                            setSongPickPatternId(sh.pickPatternId ?? 'pick-forward');
+                          }}
+                          className="truncate text-left flex-1 cursor-pointer"
+                        >
+                          {sh.title}
+                        </button>
 
-                  <button
-                    type="button"
-                    onClick={() => deleteLocalSheet(sh.id)}
-                    title="Удалить"
-                    className="text-fg-muted hover:text-accent-red ml-2 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                        <button
+                          type="button"
+                          onClick={() => scheduleDeleteSheet(sh.id)}
+                          title="Удалить"
+                          className="text-fg-muted hover:text-accent-red ml-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
+
+            {!songSearchQuery.trim() && !showAllSongs && filteredMySongs.length > 15 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSongs(true)}
+                className="w-full py-2 mt-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs font-semibold text-accent-cyan hover:border-accent-cyan cursor-pointer"
+              >
+                {t('viewer_show_all_songs')} ({filteredMySongs.length})
+              </button>
+            )}
           </div>
         )}
       </section>

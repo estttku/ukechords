@@ -85,6 +85,10 @@ export interface LocalSheetItem {
   playMode?: 'strum' | 'pick';
   strumPatternId?: string;
   pickPatternId?: string;
+  /**
+   * Выбранные пользователем аппликатуры для аккордов этой песни: ключ — символ аккорда, значение — строка ладов (например, "0-0-0-3").
+   */
+  customVoicings?: Record<string, string>;
 }
 
 /**
@@ -150,4 +154,15 @@ export interface CustomPickPatternItem {
   id: string;
   name: string;
   stringSequence: readonly PickStep[];
+}
+
+/**
+ * Точка статистики прохождения раунда в Тренажёре с фиксацией уровня сложности.
+ */
+export interface TrainerStatPoint {
+  id: string;
+  mode: 'piano' | 'intervals' | 'pitch';
+  accuracyPercent: number;
+  difficultyLevel: number;
+  difficultyLabel: string;
 }

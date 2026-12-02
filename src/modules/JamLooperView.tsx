@@ -1,4 +1,4 @@
-import { Minus, Play, Plus, SlidersHorizontal, Square, Trash2, Volume2 } from 'lucide-react';
+import { ChevronDown, Minus, Play, Plus, SlidersHorizontal, Square, Trash2, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FINGERPICKING_PATTERNS } from '../audio/fingerpicking-patterns';
 import {
@@ -10,6 +10,7 @@ import {
 import { REAL_STRUM_PATTERNS } from '../audio/strum-patterns';
 import { screenWakeLock } from '../audio/wake-lock';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
+import { MetronomeControl } from '../components/MetronomeControl';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
@@ -61,6 +62,10 @@ export function JamLooperView(): ReactNode {
   const customPicks = useAppStore((s) => s.customPicks);
   const addCustomPick = useAppStore((s) => s.addCustomPick);
   const removeCustomPick = useAppStore((s) => s.removeCustomPick);
+  const metronomeSound = useAppStore((s) => s.jamMetronomeSound);
+  const setMetronomeSound = useAppStore((s) => s.setJamMetronomeSound);
+  const metronomeVisual = useAppStore((s) => s.jamMetronomeVisual);
+  const setMetronomeVisual = useAppStore((s) => s.setJamMetronomeVisual);
 
   const activeStrings = useMemo(
     () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
@@ -97,7 +102,6 @@ export function JamLooperView(): ReactNode {
   const [customPickSteps, setCustomPickSteps] = useState<PickStep[]>(
     Array.of(0, 1, 2, 3, 2, 1, 2, 3),
   );
-  const [metronomeEnabled, setMetronomeEnabled] = useState(true);
   const [speedTrainer, setSpeedTrainer] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [tick, setTick] = useState<SchedulerTickState>({
@@ -106,7 +110,16 @@ export function JamLooperView(): ReactNode {
     isLookAheadNextBar: false,
   });
   const [newChordInput, setNewChordInput] = useState('G7');
+  const [openStepMenuIdx, setOpenStepMenuIdx] = useState<number | null>(null);
   const completedLoopsRef = useRef(0);
+
+  useEffect(() => {
+    if (openStepMenuIdx === null) return;
+    const closeMenu = (): void => setOpenStepMenuIdx(null);
+    window.addEventListener('click', closeMenu);
+    return () => window.removeEventListener('click', closeMenu);
+  }, [openStepMenuIdx]);
+
   useEffect(() => {
     return () => {
       jamRhythmEngine.stop();
@@ -135,9 +148,9 @@ export function JamLooperView(): ReactNode {
     });
   }, [playMode, patternId, pickPatternId, resolvedCustomStrumSteps, resolvedCustomPickSeq]);
 
-  const handleToggleMetronome = (): void => {
-    const nextState = !metronomeEnabled;
-    setMetronomeEnabled(nextState);
+  const handleToggleMetronomeSound = (): void => {
+    const nextState = !metronomeSound;
+    setMetronomeSound(nextState);
     jamRhythmEngine.setMetronomeEnabled(nextState);
   };
 
@@ -162,7 +175,7 @@ export function JamLooperView(): ReactNode {
       customSteps: resolvedCustomStrumSteps,
       customPickSeq: resolvedCustomPickSeq,
       tuningStrings: activeStrings,
-      metronomeEnabled,
+      metronomeEnabled: metronomeSound,
       onTick: (state) => {
         setTick(state);
         if (speedTrainer && state.barIndex === 0 && state.subBeatIndex === 0) {
@@ -216,41 +229,82 @@ export function JamLooperView(): ReactNode {
     'rest',
   );
 
-  const isSamePickStep = (a: PickStep, b: PickStep): boolean => {
-    if (typeof a === 'object' && typeof b === 'object') {
-      return a.length === b.length && a.every((val, i) => val === b[i]);
-    }
-    return a === b;
+  const encodePickStepValue = (step: PickStep): string => {
+    if (typeof step === 'string') return `act:${step}`;
+    if (typeof step === 'object') return `pinch:${step.join(',')}`;
+    return `str:${step}`;
   };
 
-  const cycleCustomStep = (idx: number): void => {
-    const order: StrumDirection[] = Array.of(
-      'down',
-      'up',
-      'chuck',
-      'thump',
-      'fan',
-      'rasgueado',
-      'roll',
-      'mute',
-      'rest',
-    );
+  const updateCustomStrumAt = (idx: number, nextDir: StrumDirection): void => {
     setCustomSteps((prev) => {
       const copy = Array.from(prev);
-      const current = copy[idx] ?? 'rest';
-      copy[idx] = order[(order.indexOf(current) + 1) % order.length] ?? 'down';
+      copy[idx] = nextDir;
+      return copy;
+    });
+    setPatternId('custom');
+  };
+
+  const updateCustomPickAt = (idx: number, nextStep: PickStep): void => {
+    setCustomPickSteps((prev) => {
+      const copy = Array.from(prev);
+      copy[idx] = nextStep;
       return copy;
     });
   };
 
-  const cycleCustomPickStep = (idx: number): void => {
-    setCustomPickSteps((prev) => {
-      const copy = Array.from(prev);
-      const current = copy[idx] ?? 0;
-      const currentPos = PICK_STEP_CYCLE.findIndex((item) => isSamePickStep(item, current));
-      copy[idx] = PICK_STEP_CYCLE[(currentPos + 1) % PICK_STEP_CYCLE.length] ?? 0;
-      return copy;
-    });
+  const handleAddBuilderStep = (): void => {
+    if (playMode === 'strum') {
+      if (customSteps.length >= 16) return;
+      setCustomSteps((prev) => Array.of(...prev, 'down'));
+      setPatternId('custom');
+    } else {
+      if (customPickSteps.length >= 16) return;
+      setCustomPickSteps((prev) => Array.of(...prev, 0));
+    }
+  };
+
+  const handleRemoveBuilderStep = (): void => {
+    setOpenStepMenuIdx(null);
+    if (playMode === 'strum') {
+      if (customSteps.length <= 1) return;
+      setCustomSteps((prev) => prev.slice(0, -1));
+      setPatternId('custom');
+    } else {
+      if (customPickSteps.length <= 1) return;
+      setCustomPickSteps((prev) => prev.slice(0, -1));
+    }
+  };
+
+  const handleRemoveBuilderStepAt = (idx: number): void => {
+    setOpenStepMenuIdx(null);
+    if (playMode === 'strum') {
+      if (customSteps.length <= 1) return;
+      setCustomSteps((prev) => prev.filter((_, i) => i !== idx));
+      setPatternId('custom');
+    } else {
+      if (customPickSteps.length <= 1) return;
+      setCustomPickSteps((prev) => prev.filter((_, i) => i !== idx));
+    }
+  };
+
+  const getCompactStepCaption = (step: PickStep): string => {
+    const isRu = locale === 'ru';
+    if (step === 'down') return isRu ? 'Вниз' : 'Down';
+    if (step === 'up') return isRu ? 'Вверх' : 'Up';
+    if (step === 'chuck') return isRu ? 'Щелчок' : 'Chuck';
+    if (step === 'thump') return isRu ? 'По деке' : 'Thump';
+    if (step === 'fan') return isRu ? 'Веер' : 'Fan';
+    if (step === 'rasgueado') return isRu ? 'Расгеадо' : 'Rasgueado';
+    if (step === 'roll') return isRu ? 'Перекат' : 'Roll';
+    if (step === 'mute') return isRu ? 'Глушение' : 'Mute';
+    if (step === 'rest') return isRu ? 'Пауза' : 'Rest';
+    if (typeof step === 'object') {
+      return isRu
+        ? `Щипок ${step.map((s) => 4 - s).join('+')}`
+        : `Pinch ${step.map((s) => 4 - s).join('+')}`;
+    }
+    const note = (activeStrings[step] ?? 'C4').replace(/\d+/, '');
+    return isRu ? `Стр. #${4 - step} (${note})` : `Str #${4 - step} (${note})`;
   };
 
   const formatPickStepShort = (step: PickStep): string => {
@@ -371,19 +425,14 @@ export function JamLooperView(): ReactNode {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleMetronome}
-              title={t('jam_metronome')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border font-code text-xs cursor-pointer ${
-                metronomeEnabled
-                  ? 'border-accent-orange bg-accent-orange/15 text-accent-orange font-semibold'
-                  : 'border-border-subtle bg-bg-primary text-fg-muted hover:text-fg-primary'
-              }`}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>{t('jam_metronome')}</span>
-            </button>
+            <MetronomeControl
+              soundEnabled={metronomeSound}
+              visualEnabled={metronomeVisual}
+              isPlaying={isPlaying}
+              subBeatIndex={tick.subBeatIndex}
+              onToggleSound={handleToggleMetronomeSound}
+              onToggleVisual={() => setMetronomeVisual(!metronomeVisual)}
+            />
           </div>
 
           <label
@@ -535,11 +584,40 @@ export function JamLooperView(): ReactNode {
         {showBuilder && (
           <div className="pt-3 border-t border-border-subtle space-y-3 font-code text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-fg-secondary font-semibold">
-                {playMode === 'strum'
-                  ? t('jam_builder_strum_title')
-                  : t('jam_builder_pick_combo_title')}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-fg-secondary font-semibold">
+                  {t('jam_custom_builder_btn')}:
+                </span>
+                <div className="inline-flex items-center gap-1 bg-bg-primary border border-border-subtle rounded px-2 py-0.5">
+                  <span className="text-fg-muted">
+                    {t('jam_builder_steps_count')}:{' '}
+                    <strong className="text-accent-cyan">
+                      {playMode === 'strum' ? customSteps.length : customPickSteps.length}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRemoveBuilderStep}
+                    disabled={
+                      (playMode === 'strum' ? customSteps.length : customPickSteps.length) <= 1
+                    }
+                    className="px-1.5 py-0.5 rounded bg-bg-tertiary text-fg-primary hover:text-accent-red cursor-pointer disabled:opacity-35"
+                  >
+                    {t('jam_builder_remove_step')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddBuilderStep}
+                    disabled={
+                      (playMode === 'strum' ? customSteps.length : customPickSteps.length) >= 16
+                    }
+                    className="px-1.5 py-0.5 rounded bg-bg-tertiary text-fg-primary hover:text-accent-green cursor-pointer disabled:opacity-35"
+                  >
+                    {t('jam_builder_add_step')}
+                  </button>
+                </div>
+              </div>
+
               <div className="flex items-center gap-2">
                 <input
                   type="text"
@@ -559,63 +637,234 @@ export function JamLooperView(): ReactNode {
             </div>
 
             {playMode === 'strum' ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {customSteps.map((dir, idx) => (
-                  <button
-                    key={`b-step-${idx}`}
-                    type="button"
-                    data-tip={getStepTooltip(dir)}
-                    onClick={() => {
-                      cycleCustomStep(idx);
-                      setPatternId('custom');
-                    }}
-                    className={`w-9 h-9 rounded border border-border-strong bg-bg-primary font-bold hover:border-accent-purple cursor-pointer ${
-                      dir === 'thump'
-                        ? 'text-accent-pink'
-                        : dir === 'fan' || dir === 'rasgueado' || dir === 'roll'
-                          ? 'text-accent-purple'
-                          : dir === 'mute'
-                            ? 'text-accent-yellow'
-                            : 'text-accent-orange'
-                    }`}
-                  >
-                    {formatStrumStepSymbol(dir)}
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                {customSteps.map((dir, idx) => {
+                  const strumOptions: Array<{ val: StrumDirection; label: string }> = Array.of(
+                    { val: 'down', label: `↓ ${t('step_tip_down')}` },
+                    { val: 'up', label: `↑ ${t('step_tip_up')}` },
+                    { val: 'chuck', label: `× ${t('step_tip_chuck')}` },
+                    { val: 'thump', label: `● ${t('step_tip_thump')}` },
+                    { val: 'fan', label: `≋ ${t('step_tip_fan')}` },
+                    { val: 'rasgueado', label: `⇶ ${t('step_tip_rasgueado')}` },
+                    { val: 'roll', label: `⤸ ${t('step_tip_roll')}` },
+                    { val: 'mute', label: `✕ ${t('step_tip_mute')}` },
+                    { val: 'rest', label: `— ${t('step_tip_rest')}` },
+                  );
+
+                  const symbolColor =
+                    dir === 'thump'
+                      ? 'text-accent-pink'
+                      : dir === 'fan' || dir === 'rasgueado' || dir === 'roll'
+                        ? 'text-accent-purple'
+                        : dir === 'mute'
+                          ? 'text-accent-yellow'
+                          : dir === 'rest'
+                            ? 'text-fg-muted'
+                            : 'text-accent-orange';
+
+                  const isMenuOpen = openStepMenuIdx === idx;
+
+                  return (
+                    <div
+                      key={`b-step-${idx}`}
+                      data-tip={!isMenuOpen ? getStepTooltip(dir) : undefined}
+                      className="relative"
+                    >
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenStepMenuIdx(isMenuOpen ? null : idx);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setOpenStepMenuIdx(isMenuOpen ? null : idx);
+                          }
+                        }}
+                        className={`aspect-square min-h-[104px] p-2 rounded border bg-bg-primary flex flex-col items-center justify-between cursor-pointer select-none transition-colors ${
+                          isMenuOpen
+                            ? 'border-accent-purple bg-bg-tertiary/40'
+                            : 'border-border-strong hover:border-accent-purple'
+                        }`}
+                      >
+                        <div className="w-full flex items-center justify-between text-[10px] text-fg-muted">
+                          <span>#{idx + 1}</span>
+                          {customSteps.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveBuilderStepAt(idx);
+                              }}
+                              title={locale === 'ru' ? 'Удалить шаг' : 'Remove step'}
+                              className="p-0.5 rounded text-fg-muted hover:text-accent-red cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <span className={`text-4xl font-bold leading-none ${symbolColor}`}>
+                          {formatStrumStepSymbol(dir)}
+                        </span>
+
+                        <div className="w-full flex items-center justify-center gap-0.5 text-[11px] text-fg-secondary font-medium truncate">
+                          <span className="truncate">{getCompactStepCaption(dir)}</span>
+                          <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                        </div>
+                      </div>
+
+                      {isMenuOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute left-0 top-full mt-1 z-50 w-60 max-h-60 overflow-y-auto rounded border border-border-strong bg-bg-secondary shadow-2xl py-1"
+                        >
+                          {strumOptions.map((opt) => (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => {
+                                updateCustomStrumAt(idx, opt.val);
+                                setOpenStepMenuIdx(null);
+                              }}
+                              className={`w-full px-3 py-1.5 text-left text-[11px] hover:bg-bg-tertiary cursor-pointer ${
+                                opt.val === dir
+                                  ? 'text-accent-orange font-bold bg-bg-primary/60'
+                                  : 'text-fg-primary'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
                 {customPickSteps.map((step, idx) => {
+                  const pickOptions = PICK_STEP_CYCLE.map((item) => {
+                    const encoded = encodePickStepValue(item);
+                    let label = '';
+                    if (typeof item === 'string') {
+                      label = `${formatStrumStepSymbol(item)} ${getStepTooltip(item)}`;
+                    } else if (typeof item === 'object') {
+                      const nums = item.map((s) => 4 - s).join('+');
+                      label = `[${nums}] ${t('step_tip_pinch')}`;
+                    } else {
+                      const note = (activeStrings[item] ?? 'C4').replace(/\d+/, '');
+                      label = `#${4 - item} (${note}) — ${t('step_tip_string')}`;
+                    }
+                    return { encoded, label, raw: item };
+                  });
+
                   const isStrumAction = typeof step === 'string';
                   const isPinch = typeof step === 'object';
-                  const label = isStrumAction
+                  const bigIcon = isStrumAction
                     ? formatStrumStepSymbol(step)
                     : typeof step === 'object'
                       ? step.map((s) => 4 - s).join('+')
-                      : `#${4 - step} (${(activeStrings[step] ?? 'C').replace(/\d+/, '')})`;
+                      : `#${4 - step}`;
+
+                  const iconColor =
+                    step === 'thump'
+                      ? 'text-accent-pink'
+                      : step === 'fan' || step === 'rasgueado' || step === 'roll'
+                        ? 'text-accent-purple'
+                        : step === 'mute'
+                          ? 'text-accent-yellow'
+                          : isStrumAction
+                            ? 'text-accent-orange'
+                            : isPinch
+                              ? 'text-accent-green'
+                              : 'text-accent-cyan';
+
+                  const isMenuOpen = openStepMenuIdx === idx;
+                  const currentEncoded = encodePickStepValue(step);
 
                   return (
-                    <button
+                    <div
                       key={`p-step-${idx}`}
-                      type="button"
-                      data-tip={getStepTooltip(step)}
-                      onClick={() => cycleCustomPickStep(idx)}
-                      className={`min-w-[46px] px-2 h-9 rounded border border-border-strong bg-bg-primary font-bold hover:border-accent-cyan cursor-pointer ${
-                        step === 'thump'
-                          ? 'text-accent-pink'
-                          : step === 'fan' || step === 'rasgueado' || step === 'roll'
-                            ? 'text-accent-purple'
-                            : step === 'mute'
-                              ? 'text-accent-yellow'
-                              : isStrumAction
-                                ? 'text-accent-orange'
-                                : isPinch
-                                  ? 'text-accent-green'
-                                  : 'text-accent-cyan'
-                      }`}
+                      data-tip={!isMenuOpen ? getStepTooltip(step) : undefined}
+                      className="relative"
                     >
-                      {label}
-                    </button>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenStepMenuIdx(isMenuOpen ? null : idx);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setOpenStepMenuIdx(isMenuOpen ? null : idx);
+                          }
+                        }}
+                        className={`aspect-square min-h-[104px] p-2 rounded border bg-bg-primary flex flex-col items-center justify-between cursor-pointer select-none transition-colors ${
+                          isMenuOpen
+                            ? 'border-accent-cyan bg-bg-tertiary/40'
+                            : 'border-border-strong hover:border-accent-cyan'
+                        }`}
+                      >
+                        <div className="w-full flex items-center justify-between text-[10px] text-fg-muted">
+                          <span>#{idx + 1}</span>
+                          {customPickSteps.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveBuilderStepAt(idx);
+                              }}
+                              title={locale === 'ru' ? 'Удалить шаг' : 'Remove step'}
+                              className="p-0.5 rounded text-fg-muted hover:text-accent-red cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <span
+                          className={`${isPinch ? 'text-2xl' : 'text-4xl'} font-bold leading-none ${iconColor}`}
+                        >
+                          {bigIcon}
+                        </span>
+
+                        <div className="w-full flex items-center justify-center gap-0.5 text-[11px] text-fg-secondary font-medium truncate">
+                          <span className="truncate">{getCompactStepCaption(step)}</span>
+                          <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                        </div>
+                      </div>
+
+                      {isMenuOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute left-0 top-full mt-1 z-50 w-64 max-h-60 overflow-y-auto rounded border border-border-strong bg-bg-secondary shadow-2xl py-1"
+                        >
+                          {pickOptions.map((opt) => (
+                            <button
+                              key={opt.encoded}
+                              type="button"
+                              onClick={() => {
+                                updateCustomPickAt(idx, opt.raw);
+                                setOpenStepMenuIdx(null);
+                              }}
+                              className={`w-full px-3 py-1.5 text-left text-[11px] hover:bg-bg-tertiary cursor-pointer ${
+                                opt.encoded === currentEncoded
+                                  ? 'text-accent-cyan font-bold bg-bg-primary/60'
+                                  : 'text-fg-primary'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>

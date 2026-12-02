@@ -9,6 +9,7 @@ import type {
   LocalSheetItem,
   ModuleTab,
   ProgressionAnalysisResult,
+  TrainerStatPoint,
   TuningId,
 } from '../types/music';
 import { getStandardTunings } from '../utils/preset-toml';
@@ -25,7 +26,15 @@ export interface AppState {
   customStrings: readonly [string, string, string, string];
   leftHanded: boolean;
   bpm: number;
+  uiFontScale: number;
   noiseThreshold: number;
+  trainerStats: TrainerStatPoint[];
+  jamMetronomeSound: boolean;
+  jamMetronomeVisual: boolean;
+  viewerMetronomeSound: boolean;
+  viewerMetronomeVisual: boolean;
+  dismissedOfflineHint: boolean;
+  dismissedPwaHint: boolean;
   customStrums: CustomStrumPatternItem[];
   customPicks: CustomPickPatternItem[];
   progressionInput: string;
@@ -38,7 +47,16 @@ export interface AppState {
   selectedChordRoot: string;
   selectedChordType: string;
 
+  setUiFontScale: (val: number) => void;
+  addTrainerStat: (item: TrainerStatPoint) => void;
+  clearTrainerStats: () => void;
   setNoiseThreshold: (val: number) => void;
+  setJamMetronomeSound: (val: boolean) => void;
+  setJamMetronomeVisual: (val: boolean) => void;
+  setViewerMetronomeSound: (val: boolean) => void;
+  setViewerMetronomeVisual: (val: boolean) => void;
+  dismissOfflineHint: () => void;
+  dismissPwaHint: () => void;
   addCustomStrum: (item: CustomStrumPatternItem) => void;
   removeCustomStrum: (id: string) => void;
   addCustomPick: (item: CustomPickPatternItem) => void;
@@ -71,6 +89,11 @@ export interface AppState {
 /**
  * Применяет выбранную тему к корневому HTML-элементу и кэширует её для быстрого старта.
  */
+function applyUiFontScale(scalePercent: number): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.style.setProperty('--ui-font-mult', String(scalePercent / 100));
+}
+
 function applyThemeToDom(theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -102,7 +125,15 @@ export const useAppStore = create<AppState>()(
       ],
       leftHanded: false,
       bpm: 110,
+      uiFontScale: 100,
       noiseThreshold: 4,
+      trainerStats: [],
+      jamMetronomeSound: true,
+      jamMetronomeVisual: true,
+      viewerMetronomeSound: true,
+      viewerMetronomeVisual: true,
+      dismissedOfflineHint: false,
+      dismissedPwaHint: false,
       customStrums: [],
       customPicks: [],
       progressionInput: 'F A# C7 Dm',
@@ -126,8 +157,24 @@ export const useAppStore = create<AppState>()(
       setCustomStrings: (customStrings) => set({ customStrings, tuningId: 'custom' }),
       setLeftHanded: (leftHanded) => set({ leftHanded }),
       setBpm: (bpm) => set({ bpm: Math.min(240, Math.max(40, Math.round(bpm))) }),
+      setUiFontScale: (val) => {
+        const clamped = Math.min(125, Math.max(85, Math.round(val)));
+        applyUiFontScale(clamped);
+        set({ uiFontScale: clamped });
+      },
+      addTrainerStat: (item) =>
+        set((state) => ({
+          trainerStats: Array.of(...state.trainerStats.slice(-49), item),
+        })),
+      clearTrainerStats: () => set({ trainerStats: [] }),
       setNoiseThreshold: (noiseThreshold) =>
         set({ noiseThreshold: Math.min(10, Math.max(1, Math.round(noiseThreshold))) }),
+      setJamMetronomeSound: (jamMetronomeSound) => set({ jamMetronomeSound }),
+      setJamMetronomeVisual: (jamMetronomeVisual) => set({ jamMetronomeVisual }),
+      setViewerMetronomeSound: (viewerMetronomeSound) => set({ viewerMetronomeSound }),
+      setViewerMetronomeVisual: (viewerMetronomeVisual) => set({ viewerMetronomeVisual }),
+      dismissOfflineHint: () => set({ dismissedOfflineHint: true }),
+      dismissPwaHint: () => set({ dismissedPwaHint: true }),
       addCustomStrum: (item) =>
         set((state) => ({
           customStrums: Array.of(item, ...state.customStrums.filter((s) => s.name !== item.name)),
@@ -248,6 +295,7 @@ export const useAppStore = create<AppState>()(
       onRehydrateStorage: () => (state) => {
         if (state) {
           applyThemeToDom(state.theme);
+          applyUiFontScale(state.uiFontScale ?? 100);
           state.setHasHydrated(true);
         }
         if (typeof window !== 'undefined') {

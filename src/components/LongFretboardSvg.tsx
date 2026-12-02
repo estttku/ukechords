@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useAppStore } from '../store/use-app-store';
 import { getNoteAtFret } from '../theory/fretboard-math';
 
 export interface HighlightedFretNote {
@@ -28,6 +29,8 @@ export function LongFretboardSvg({
   highlightedNotes = [],
   onToggleFret,
 }: LongFretboardSvgProps): ReactNode {
+  const uiFontScale = useAppStore((s) => s.uiFontScale);
+  const fretFontPx = Math.round((10 * uiFontScale) / 100);
   const nutWidth = 42;
   const fretWidth = 54;
   const height = 146;
@@ -69,7 +72,8 @@ export function LongFretboardSvg({
                 x={cx}
                 y={14}
                 textAnchor="middle"
-                className="fill-fg-muted font-code text-[10px]"
+                style={{ fontSize: `${fretFontPx}px` }}
+                className="fill-fg-muted font-code"
               >
                 {fretNum}
               </text>

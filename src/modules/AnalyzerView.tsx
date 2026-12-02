@@ -332,7 +332,8 @@ export function AnalyzerView(): ReactNode {
           <div className="pt-3 border-t border-border-subtle space-y-2">
             <div className="flex items-center justify-between font-code text-xs">
               <span className="text-fg-muted">
-                Detected: <strong className="text-accent-green">{pickedChordName ?? '--'}</strong>
+                {locale === 'ru' ? 'Аккорд' : 'Detected'}:{' '}
+                <strong className="text-accent-green">{pickedChordName ?? '--'}</strong>
               </span>
               {pickedChordName && (
                 <button

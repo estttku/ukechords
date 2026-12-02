@@ -1,6 +1,8 @@
 import {
   Activity,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Disc,
   FileText,
@@ -11,10 +13,12 @@ import {
   LayoutDashboard,
   Moon,
   Music,
+  RotateCcw,
   Scale,
+  Settings,
   Sun,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import type { ModuleTab, TuningId } from '../types/music';
@@ -37,6 +41,8 @@ export function Header(): ReactNode {
   const setTuningId = useAppStore((s) => s.setTuningId);
   const leftHanded = useAppStore((s) => s.leftHanded);
   const setLeftHanded = useAppStore((s) => s.setLeftHanded);
+  const uiFontScale = useAppStore((s) => s.uiFontScale);
+  const setUiFontScale = useAppStore((s) => s.setUiFontScale);
   const tuningIdForStrings = useAppStore((s) => s.tuningId);
   const customStringsForStrings = useAppStore((s) => s.customStrings);
   const activeStrings = useMemo(
@@ -49,7 +55,13 @@ export function Header(): ReactNode {
 
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draftFontScale, setDraftFontScale] = useState(uiFontScale);
   const { t } = createTranslator(locale);
+
+  useEffect(() => {
+    setDraftFontScale(uiFontScale);
+  }, [uiFontScale]);
 
   const navItems: Array<{ id: ModuleTab; label: string; icon: ReactNode }> = Array.of(
     {
@@ -144,6 +156,20 @@ export function Header(): ReactNode {
 
             <button
               type="button"
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              title={t('setting_ui_settings')}
+              className={`flex items-center gap-1 px-2 py-1 rounded border font-code text-xs cursor-pointer ${
+                settingsOpen
+                  ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan'
+                  : 'border-border-subtle bg-bg-tertiary text-fg-secondary hover:text-accent-cyan hover:border-border-strong'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{t('setting_ui_settings')}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLicenseOpen(true)}
               title={t('license_title')}
               className="flex items-center gap-1 px-2 py-1 rounded border border-border-subtle bg-bg-tertiary text-fg-secondary hover:text-accent-purple hover:border-border-strong font-code text-xs cursor-pointer"
@@ -176,7 +202,61 @@ export function Header(): ReactNode {
           </div>
         </div>
 
+        {settingsOpen && (
+          <div className="border-t border-border-subtle/70 bg-bg-primary/90">
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-end gap-2 font-code text-xs">
+              <span className="text-fg-secondary">{t('setting_ui_font_scale')}:</span>
+
+              <button
+                type="button"
+                onClick={() => setUiFontScale(uiFontScale - 5)}
+                disabled={uiFontScale <= 85}
+                title="-5%"
+                className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              <input
+                type="range"
+                min={85}
+                max={125}
+                step={5}
+                value={draftFontScale}
+                onChange={(e) => setDraftFontScale(Number(e.target.value))}
+                onPointerUp={() => setUiFontScale(draftFontScale)}
+                onKeyUp={() => setUiFontScale(draftFontScale)}
+                className="w-28 accent-accent-cyan cursor-pointer"
+              />
+
+              <button
+                type="button"
+                onClick={() => setUiFontScale(uiFontScale + 5)}
+                disabled={uiFontScale >= 125}
+                title="+5%"
+                className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
+              <span className="text-accent-cyan font-bold w-10 text-center">{draftFontScale}%</span>
+
+              {uiFontScale !== 100 && (
+                <button
+                  type="button"
+                  onClick={() => setUiFontScale(100)}
+                  title="100%"
+                  className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-muted hover:text-accent-orange cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Панель вкладок модулей в стиле открытых табов IDE */}
+
         <nav className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-border-subtle/60">
           {navItems.map((item) => {
             const isActive = activeTab === item.id;

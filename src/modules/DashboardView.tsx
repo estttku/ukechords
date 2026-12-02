@@ -5,12 +5,15 @@ import {
   Copy,
   Database,
   Download,
+  HardDrive,
   HelpCircle,
   Pencil,
   Play,
+  Smartphone,
   Star,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
@@ -32,6 +35,7 @@ import { theoryWorkerClient } from '../workers/worker-client';
  * Отображает стартовый экран быстрого доступа (Workspace / Dashboard).
  */
 export function DashboardView(): ReactNode {
+  const hasHydrated = useAppStore((s) => s.hasHydrated);
   const localSheets = useAppStore((s) => s.localSheets);
   const markSheetOpened = useAppStore((s) => s.markSheetOpened);
   const leftHanded = useAppStore((s) => s.leftHanded);
@@ -57,6 +61,10 @@ export function DashboardView(): ReactNode {
   const addCustomStrum = useAppStore((s) => s.addCustomStrum);
   const addCustomPick = useAppStore((s) => s.addCustomPick);
   const restoreFromBackup = useAppStore((s) => s.restoreFromBackup);
+  const dismissedOfflineHint = useAppStore((s) => s.dismissedOfflineHint);
+  const dismissedPwaHint = useAppStore((s) => s.dismissedPwaHint);
+  const dismissOfflineHint = useAppStore((s) => s.dismissOfflineHint);
+  const dismissPwaHint = useAppStore((s) => s.dismissPwaHint);
 
   const activeStrings = useMemo(
     () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
@@ -68,6 +76,10 @@ export function DashboardView(): ReactNode {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showTomlHelp, setShowTomlHelp] = useState(false);
   const [showBackupHelp, setShowBackupHelp] = useState(false);
+  const [hideOfflineSession, setHideOfflineSession] = useState(false);
+  const [hidePwaSession, setHidePwaSession] = useState(false);
+  const [neverShowOffline, setNeverShowOffline] = useState(false);
+  const [neverShowPwa, setNeverShowPwa] = useState(false);
 
   // Чекбоксы выборочного экспорта в TOML
   const [incTuning, setIncTuning] = useState(true);
@@ -270,8 +282,119 @@ export function DashboardView(): ReactNode {
     showTempStatus(t('backup_success'));
   };
 
+  const showOfflineCard = hasHydrated && !dismissedOfflineHint && !hideOfflineSession;
+  const showPwaCard = hasHydrated && !dismissedPwaHint && !hidePwaSession;
+
   return (
     <div className="space-y-6">
+      {(showOfflineCard || showPwaCard) && (
+        <div
+          className={`grid grid-cols-1 ${showOfflineCard && showPwaCard ? 'lg:grid-cols-2' : ''} gap-4`}
+        >
+          {showOfflineCard && (
+            <section className="p-4 rounded border border-accent-cyan/40 bg-bg-secondary flex flex-col justify-between gap-3 font-code text-xs">
+              <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 text-accent-cyan font-bold">
+                    <HardDrive className="w-4 h-4 shrink-0" />
+                    <span>{t('hint_offline_title')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    title={t('hint_close')}
+                    onClick={() => {
+                      if (neverShowOffline) dismissOfflineHint();
+                      setHideOfflineSession(true);
+                    }}
+                    className="p-1 rounded text-fg-muted hover:text-accent-red cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-fg-secondary leading-relaxed text-[11px]">
+                  {t('hint_offline_body')}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border-subtle/60">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted hover:text-fg-primary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={neverShowOffline}
+                    onChange={(e) => setNeverShowOffline(e.target.checked)}
+                    className="accent-accent-cyan cursor-pointer"
+                  />
+                  <span>{t('hint_dont_show_again')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (neverShowOffline) dismissOfflineHint();
+                    setHideOfflineSession(true);
+                  }}
+                  className="px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-[11px] text-fg-primary hover:border-accent-cyan cursor-pointer"
+                >
+                  {t('hint_close')}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {showPwaCard && (
+            <section className="p-4 rounded border border-accent-purple/40 bg-bg-secondary flex flex-col justify-between gap-3 font-code text-xs">
+              <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 text-accent-green font-bold">
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>{t('hint_pwa_title')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    title={t('hint_close')}
+                    onClick={() => {
+                      if (neverShowPwa) dismissPwaHint();
+                      setHidePwaSession(true);
+                    }}
+                    className="p-1 rounded text-fg-muted hover:text-accent-red cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="text-fg-secondary leading-relaxed text-[11px] space-y-0.5">
+                  {t('hint_pwa_body')
+                    .split('\n')
+                    .map((line, idx) => (
+                      <div key={`pwa-line-${idx}`}>{line}</div>
+                    ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border-subtle/60">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted hover:text-fg-primary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={neverShowPwa}
+                    onChange={(e) => setNeverShowPwa(e.target.checked)}
+                    className="accent-accent-purple cursor-pointer"
+                  />
+                  <span>{t('hint_dont_show_again')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (neverShowPwa) dismissPwaHint();
+                    setHidePwaSession(true);
+                  }}
+                  className="px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-[11px] text-fg-primary hover:border-accent-purple cursor-pointer"
+                >
+                  {t('hint_close')}
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
       {/* Виджет быстрого анализа прогрессии */}
       <section className="p-4 sm:p-5 rounded border border-border-subtle bg-bg-secondary">
         <div className="flex items-center justify-between mb-3">

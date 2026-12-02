@@ -14,6 +14,7 @@ interface ChordDiagramSvgProps {
   ultraCompact?: boolean;
   showLike?: boolean;
   showExportSvg?: boolean;
+  highContrast?: boolean;
 }
 
 /**
@@ -29,6 +30,7 @@ export function ChordDiagramSvg({
   ultraCompact = false,
   showLike = true,
   showExportSvg = false,
+  highContrast = false,
 }: ChordDiagramSvgProps): ReactNode {
   const currentTuningId = useAppStore((s) => s.tuningId);
   const favorites = useAppStore((s) => s.favorites);
@@ -39,9 +41,9 @@ export function ChordDiagramSvg({
   const favId = `${symbol}_${effectiveTuningId}_${voicing.frets.join('-')}`;
   const isFav = favorites.some((f) => f.id === favId);
 
-  const width = ultraCompact ? 82 : compact ? 112 : 148;
-  const height = ultraCompact ? 104 : compact ? 142 : 182;
-  const padLeft = ultraCompact ? 16 : compact ? 22 : 30;
+  const width = ultraCompact ? 90 : compact ? 114 : 148;
+  const height = ultraCompact ? 106 : compact ? 142 : 182;
+  const padLeft = ultraCompact ? 22 : compact ? 24 : 30;
   const padTop = ultraCompact ? 20 : compact ? 28 : 36;
   const gridWidth = ultraCompact ? 50 : compact ? 68 : 90;
   const gridHeight = ultraCompact ? 68 : compact ? 88 : 116;
@@ -136,9 +138,11 @@ export function ChordDiagramSvg({
         if (e.key === 'Enter') handlePlay();
       }}
       title={`Play ${symbol}`}
-      className={`group relative inline-flex flex-col items-center rounded border border-border-subtle bg-bg-secondary hover:border-accent-purple cursor-pointer select-none print-bw-clean ${
-        ultraCompact ? 'p-1' : 'p-2'
-      }`}
+      className={`group relative inline-flex flex-col items-center rounded border cursor-pointer select-none print-bw-clean ${
+        highContrast
+          ? 'border-white/40 bg-[#000000] text-[#ffffff] hover:border-white'
+          : 'border-border-subtle bg-bg-secondary hover:border-accent-purple'
+      } ${ultraCompact ? 'p-1' : 'p-2'}`}
     >
       {(showLike || showExportSvg) && (
         <div className="no-print absolute top-1 right-1 flex items-center gap-0.5 z-10">
@@ -147,7 +151,11 @@ export function ChordDiagramSvg({
               type="button"
               onClick={handleDownloadSvg}
               title="Download .svg"
-              className="p-0.5 rounded text-fg-muted hover:text-accent-cyan cursor-pointer"
+              className={`p-0.5 rounded cursor-pointer ${
+                highContrast
+                  ? 'text-white/70 hover:text-white'
+                  : 'text-fg-muted hover:text-accent-cyan'
+              }`}
             >
               <Download className="w-3 h-3" />
             </button>
@@ -158,7 +166,13 @@ export function ChordDiagramSvg({
               onClick={handleLikeClick}
               title={isFav ? 'Убрать из любимых' : 'В любимые аккорды'}
               className={`p-0.5 rounded cursor-pointer ${
-                isFav ? 'text-accent-pink' : 'text-fg-muted hover:text-accent-pink'
+                highContrast
+                  ? isFav
+                    ? 'text-white'
+                    : 'text-white/65 hover:text-white'
+                  : isFav
+                    ? 'text-accent-pink'
+                    : 'text-fg-muted hover:text-accent-pink'
               }`}
             >
               <Heart className="w-3 h-3" fill={isFav ? 'currentColor' : 'none'} />
@@ -168,9 +182,9 @@ export function ChordDiagramSvg({
       )}
 
       <span
-        className={`font-code font-bold text-accent-cyan group-hover:text-accent-purple ${
-          ultraCompact ? 'text-[11px] mb-0' : 'text-xs sm:text-sm mb-0.5'
-        }`}
+        className={`font-code font-bold print-chord-diagram-title ${
+          highContrast ? 'text-[#ffffff]' : 'text-accent-cyan group-hover:text-accent-purple'
+        } ${ultraCompact ? 'text-[11px] mb-0' : 'text-xs sm:text-sm mb-0.5'}`}
       >
         {symbol}
       </span>

@@ -65,10 +65,31 @@ html.no-transitions *::after {
   animation: none !important;
 }
 
+:root {
+  --ui-font-mult: 1;
+}
+
 body {
   font-family: var(--font-sans);
   margin: 0;
   padding: 0;
+  --text-xs: calc(0.75rem * var(--ui-font-mult));
+  --text-sm: calc(0.875rem * var(--ui-font-mult));
+  --text-base: calc(1rem * var(--ui-font-mult));
+  --text-lg: calc(1.125rem * var(--ui-font-mult));
+  --text-xl: calc(1.25rem * var(--ui-font-mult));
+  --text-2xl: calc(1.5rem * var(--ui-font-mult));
+  --text-3xl: calc(1.875rem * var(--ui-font-mult));
+  --text-4xl: calc(2.25rem * var(--ui-font-mult));
+  --text-5xl: calc(3rem * var(--ui-font-mult));
+}
+
+.text-\[10px\] {
+  font-size: calc(10px * var(--ui-font-mult)) !important;
+}
+
+.text-\[11px\] {
+  font-size: calc(11px * var(--ui-font-mult)) !important;
 }
 
 .font-code {
@@ -117,7 +138,7 @@ select:active {
   border: 1px solid var(--border-strong);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-mult));
   font-weight: 500;
   line-height: 1.4;
   text-align: left;
@@ -172,6 +193,20 @@ select:active {
     grid-template-columns: repeat(7, 1fr) !important;
     gap: 8px 6px !important;
     break-inside: avoid;
+  }
+  .print-song-chords-strip {
+    gap: 2px 0px !important;
+    padding: 0 !important;
+    margin-bottom: 6px !important;
+  }
+  .print-song-chords-strip > div {
+    padding: 0 !important;
+    margin-right: -4px !important;
+  }
+  .print-song-chords-strip .print-chord-diagram-title {
+    font-size: 9px !important;
+    line-height: 1 !important;
+    margin-bottom: -3px !important;
   }
   .print-bw-clean,
   .print-bw-clean * {
