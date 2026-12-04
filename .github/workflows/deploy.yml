@@ -34,7 +34,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build single-file HTML
-        run: bun run build
+        run: |
+          bun run build
+          test -f ./dist/index.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -42,10 +44,14 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages
           path: ./dist
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
+
 
 
