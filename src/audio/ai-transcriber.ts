@@ -10,6 +10,100 @@ import {
   type MidiTrackInput,
 } from './midi-encoder';
 
+/**
+ * Сдвигает все ноты влево на длительность начальной тишины, оставляя микро-отступ 20 мс перед первой атакой.
+ */
+function trimLeadingSilenceOffset(
+  noteGroups: ReadonlyArray<DetectedMidiNote[]>,
+  minNoteDurationMs = 80,
+): number {
+  const maxArtifactDurSec = Math.max(0.18, (minNoteDurationMs / 1000) * 1.6);
+
+  // Удаляем стартовые артефакты/щелчки в первые 180 мс, если за ними следует пауза > 0.25 с
+  for (const group of noteGroups) {
+    if (group.length < 2) continue;
+    let leadClusterCount = 0;
+    let maxClusterEnd = 0;
+
+    for (let i = 0; i < group.length; i += 1) {
+      const n = group[i];
+      if (!n || n.startTimeSec >= 0.18 || n.durationSec > maxArtifactDurSec) {
+        break;
+      }
+      leadClusterCount += 1;
+      const endSec = n.startTimeSec + n.durationSec;
+      if (endSec > maxClusterEnd) {
+        maxClusterEnd = endSec;
+      }
+    }
+
+    const nextMainNote = group[leadClusterCount];
+    if (leadClusterCount > 0 && nextMainNote && nextMainNote.startTimeSec - maxClusterEnd > 0.25) {
+      group.splice(0, leadClusterCount);
+    }
+  }
+
+  let earliestSec = Number.POSITIVE_INFINITY;
+  for (const group of noteGroups) {
+    for (const note of group) {
+      if (note.startTimeSec < earliestSec) {
+        earliestSec = note.startTimeSec;
+      }
+    }
+  }
+
+  if (!Number.isFinite(earliestSec) || earliestSec <= 0.001) {
+    return 0;
+  }
+
+  const shiftSec = earliestSec;
+  for (const group of noteGroups) {
+    for (const note of group) {
+      note.startTimeSec = Math.max(0, Number((note.startTimeSec - shiftSec).toFixed(4)));
+    }
+  }
+  return shiftSec;
+}
+
+/**
+ * Удаляет изолированные фантомные ноты в конце трека после паузы и возвращает фактическую длительность звучания.
+ */
+function trimTrailingSilenceAndArtifacts(
+  noteGroups: ReadonlyArray<DetectedMidiNote[]>,
+  minNoteDurationMs = 80,
+): number {
+  const maxArtifactDurSec = Math.max(0.18, (minNoteDurationMs / 1000) * 1.6);
+
+  for (const group of noteGroups) {
+    group.sort((a, b) => a.startTimeSec - b.startTimeSec);
+    while (group.length >= 2) {
+      const last = group.at(-1);
+      const prev = group.at(-2);
+      if (!last || !prev) break;
+
+      const prevEndSec = prev.startTimeSec + prev.durationSec;
+      const trailingGapSec = last.startTimeSec - prevEndSec;
+      if (last.durationSec <= maxArtifactDurSec && trailingGapSec > 0.35) {
+        group.pop();
+      } else {
+        break;
+      }
+    }
+  }
+
+  let latestEndSec = 0;
+  for (const group of noteGroups) {
+    for (const note of group) {
+      const endSec = note.startTimeSec + note.durationSec;
+      if (endSec > latestEndSec) {
+        latestEndSec = endSec;
+      }
+    }
+  }
+
+  return latestEndSec > 0 ? Number(latestEndSec.toFixed(2)) : 0;
+}
+
 export interface TranscriptionOptions {
   channelMode: AiChannelMode;
   removeCenterVocal?: boolean;
@@ -107,6 +201,12 @@ async function renderTrimmedChannel22k(
     }
   }
 
+  // Плавный вход 15 мс убирает щелчок среза на нулевом сэмпле при обрезке фрагмента
+  const fadeSamples = Math.min(sliceLen, Math.floor(decoded.sampleRate * 0.015));
+  for (let i = 0; i < fadeSamples; i += 1) {
+    out[i] = (out[i] ?? 0) * (i / Math.max(1, fadeSamples));
+  }
+
   const src = offlineCtx.createBufferSource();
   src.buffer = singleChannel;
   src.connect(offlineCtx.destination);
@@ -190,12 +290,7 @@ export async function transcribeDecodedAudioToMidi(
     onProgress(95);
 
     const effectiveBpm = options.postProcess.enabled ? melodyRes.detectedBpm : 120;
-    const tracks: MidiTrackInput[] = Array.of(
-      { trackName: 'Melody', channel: 0, program: 24, notes: melodyRes.notes },
-      { trackName: 'Accompaniment', channel: 1, program: 25, notes: accompRes.notes },
-    );
-
-    let percNotesCount = 0;
+    let percNotes: DetectedMidiNote[] = [];
     if (wantPercussion) {
       const longTimes = Array.of(...melodyRes.notes, ...accompRes.notes)
         .filter((n) => n.durationSec > 0.14)
@@ -205,19 +300,31 @@ export async function transcribeDecodedAudioToMidi(
         22050,
         longTimes,
       );
-      const percNotes = buildPercussionMidiNotes(percEvents);
-      percNotesCount = percNotes.length;
-      if (percNotes.length > 0) {
-        tracks.push({ trackName: 'Percussion', channel: 9, program: 0, notes: percNotes });
-      }
+      percNotes = buildPercussionMidiNotes(percEvents);
+    }
+
+    const stereoGroups = Array.of(melodyRes.notes, accompRes.notes, percNotes);
+    const trimmedLeadSec = trimLeadingSilenceOffset(stereoGroups, options.minNoteDurationMs);
+    const activeDurationSec = trimTrailingSilenceAndArtifacts(
+      stereoGroups,
+      options.minNoteDurationMs,
+    );
+
+    const tracks: MidiTrackInput[] = Array.of(
+      { trackName: 'Melody', channel: 0, program: 24, notes: melodyRes.notes },
+      { trackName: 'Accompaniment', channel: 1, program: 25, notes: accompRes.notes },
+    );
+    if (percNotes.length > 0) {
+      tracks.push({ trackName: 'Percussion', channel: 9, program: 0, notes: percNotes });
     }
 
     const midiBytes = buildMultiTrackMidiBlob(tracks, effectiveBpm);
     onProgress(100);
     return {
       midiBytes,
-      notesCount: melodyRes.notes.length + accompRes.notes.length + percNotesCount,
-      durationSec: clippedDuration,
+      notesCount: melodyRes.notes.length + accompRes.notes.length + percNotes.length,
+      durationSec:
+        activeDurationSec > 0 ? activeDurationSec : Math.max(0.1, clippedDuration - trimmedLeadSec),
     };
   }
 
@@ -260,6 +367,13 @@ export async function transcribeDecodedAudioToMidi(
     percNotes = buildPercussionMidiNotes(percEvents);
   }
 
+  const singleGroups = Array.of(res.notes, percNotes);
+  const trimmedLeadSec = trimLeadingSilenceOffset(singleGroups, options.minNoteDurationMs);
+  const activeDurationSec = trimTrailingSilenceAndArtifacts(
+    singleGroups,
+    options.minNoteDurationMs,
+  );
+
   let midiBytes: Uint8Array;
   if (shouldSplitBass || percNotes.length > 0) {
     const tracks: MidiTrackInput[] = [];
@@ -298,6 +412,7 @@ export async function transcribeDecodedAudioToMidi(
   return {
     midiBytes,
     notesCount: res.notes.length + percNotes.length,
-    durationSec: clippedDuration,
+    durationSec:
+      activeDurationSec > 0 ? activeDurationSec : Math.max(0.1, clippedDuration - trimmedLeadSec),
   };
 }

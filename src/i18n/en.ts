@@ -369,7 +369,7 @@ export const enDictionary: Record<TranslationKey, string> = {
   ai_pp_desc_chord_damper:
     'Trims lingering note tails whenever a new chord enters, preventing messy ties across barlines.',
   ai_pp_desc_split_bass:
-    'Separates bass notes (below D3) and upper melody into two dedicated MIDI tracks for clean sheet music.',
+    'Separates bass notes and upper melody into two dedicated MIDI tracks at the chosen pitch threshold.',
   ai_pp_desc_key_snap:
     'Corrects isolated chromatic pitch errors by snapping them to the nearest scale degree of the selected key.',
   ai_pick_audio: 'Open Audio or Video from Disk',

@@ -78,37 +78,12 @@ self.onmessage = async (event: MessageEvent<AiWorkerInferRequest>): Promise<void
   try {
     const graphModel = await getEmbeddedBasicPitchModel();
 
-    const frames: number[][] = [];
-    const onsets: number[][] = [];
-    const contours: number[][] = [];
-
     type BasicPitchModelArg =
       ConstructorParameters<typeof BasicPitch> extends readonly [infer First, ...unknown[]]
         ? First
         : never;
 
     const basicPitch = new BasicPitch(Promise.resolve(graphModel) as unknown as BasicPitchModelArg);
-
-    const audioBufferLike = {
-      sampleRate: req.sampleRate,
-      length: req.samples.length,
-      duration: req.samples.length / req.sampleRate,
-      numberOfChannels: 1,
-      getChannelData: () => req.samples,
-    } as unknown as AudioBuffer;
-
-    await basicPitch.evaluateModel(
-      audioBufferLike,
-      (f, o, c) => {
-        frames.push(...f);
-        onsets.push(...o);
-        contours.push(...c);
-      },
-      (pct) => {
-        const msg: AiWorkerResponse = { id: req.id, type: 'PROGRESS', percent: pct };
-        self.postMessage(msg);
-      },
-    );
 
     const minNoteLenFrames = Math.max(2, Math.round(req.minNoteDurationMs / 11.6));
     const minFreqHz =
@@ -127,30 +102,130 @@ self.onmessage = async (event: MessageEvent<AiWorkerInferRequest>): Promise<void
         ? 2100
         : 4200;
 
-    const polyNotes = outputToNotesPoly(
-      frames,
-      onsets,
-      req.onsetThreshold,
-      req.frameThreshold,
-      minNoteLenFrames,
-      true,
-      maxFreqHz,
-      minFreqHz,
-      true,
-    );
+    // Разбиваем длинный трек на чанки по 30 секунд с перекрытием 1 сек, чтобы не превышать лимит текстуры GPU
+    const maxChunkSamples = Math.floor(req.sampleRate * 30);
+    const overlapSamples = Math.floor(req.sampleRate * 1.0);
+    const stepSamples = Math.max(1, maxChunkSamples - overlapSamples);
+    const totalSamples = req.samples.length;
 
-    const notesWithBends = addPitchBendsToNoteEvents(contours, polyNotes);
-    const timedNotes = noteFramesToTime(notesWithBends);
+    const chunkRanges: Array<{ start: number; end: number }> = [];
+    if (totalSamples <= maxChunkSamples) {
+      chunkRanges.push({ start: 0, end: totalSamples });
+    } else {
+      for (let pos = 0; pos < totalSamples; pos += stepSamples) {
+        const end = Math.min(totalSamples, pos + maxChunkSamples);
+        chunkRanges.push({ start: pos, end });
+        if (end >= totalSamples) break;
+      }
+    }
 
-    const rawNotes: DetectedMidiNote[] = timedNotes.map((n) => ({
-      startTimeSec: n.startTimeSeconds,
-      durationSec: n.durationSeconds,
-      pitchMidi: Math.round(n.pitchMidi),
-      amplitude: n.amplitude,
-      pitchBends: n.pitchBends,
-    }));
+    const allRawNotes: DetectedMidiNote[] = [];
 
-    const doneMsg: AiWorkerResponse = { id: req.id, type: 'RESULT', rawNotes };
+    for (let cIdx = 0; cIdx < chunkRanges.length; cIdx += 1) {
+      const range = chunkRanges[cIdx];
+      if (!range) continue;
+
+      const chunkSamples = req.samples.subarray(range.start, range.end);
+      const chunkOffsetSec = range.start / req.sampleRate;
+      const isLastChunk = cIdx === chunkRanges.length - 1;
+      // Граница стыка в середине зоны перекрытия
+      const seamSec = (range.start + stepSamples + overlapSamples * 0.5) / req.sampleRate;
+
+      const frames: number[][] = [];
+      const onsets: number[][] = [];
+      const contours: number[][] = [];
+
+      const audioBufferLike = {
+        sampleRate: req.sampleRate,
+        length: chunkSamples.length,
+        duration: chunkSamples.length / req.sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => chunkSamples,
+      } as unknown as AudioBuffer;
+
+      await basicPitch.evaluateModel(
+        audioBufferLike,
+        (f, o, c) => {
+          frames.push(...f);
+          onsets.push(...o);
+          contours.push(...c);
+        },
+        (pct) => {
+          const overall = (cIdx + pct) / chunkRanges.length;
+          const msg: AiWorkerResponse = { id: req.id, type: 'PROGRESS', percent: overall };
+          self.postMessage(msg);
+        },
+      );
+
+      const polyNotes = outputToNotesPoly(
+        frames,
+        onsets,
+        req.onsetThreshold,
+        req.frameThreshold,
+        minNoteLenFrames,
+        true,
+        maxFreqHz,
+        minFreqHz,
+        true,
+      );
+
+      const notesWithBends = addPitchBendsToNoteEvents(contours, polyNotes);
+      const timedNotes = noteFramesToTime(notesWithBends);
+
+      for (const n of timedNotes) {
+        const absStartSec = n.startTimeSeconds + chunkOffsetSec;
+        const absEndSec = absStartSec + n.durationSeconds;
+        const pitchMidi = Math.round(n.pitchMidi);
+
+        // Если это не последний чанк и нота началась далеко за серединой перекрытия — её заберёт следующий чанк
+        if (!isLastChunk && absStartSec >= seamSec) {
+          continue;
+        }
+
+        // Проверяем, не является ли эта нота дублем или продолжением ноты из предыдущего чанка в зоне стыка
+        if (cIdx > 0 && absStartSec <= chunkOffsetSec + 1.1) {
+          const existingSame = allRawNotes.find(
+            (prev) =>
+              prev.pitchMidi === pitchMidi && Math.abs(prev.startTimeSec - absStartSec) <= 0.08,
+          );
+          if (existingSame) {
+            const mergedEnd = Math.max(
+              existingSame.startTimeSec + existingSame.durationSec,
+              absEndSec,
+            );
+            existingSame.durationSec = mergedEnd - existingSame.startTimeSec;
+            existingSame.amplitude = Math.max(existingSame.amplitude, n.amplitude);
+            continue;
+          }
+
+          // Склеиваем длинную ноту, которая началась до границы нового чанка и продолжилась в нём
+          const continuedNote = allRawNotes.find(
+            (prev) =>
+              prev.pitchMidi === pitchMidi &&
+              prev.startTimeSec < absStartSec &&
+              prev.startTimeSec + prev.durationSec >= absStartSec - 0.12,
+          );
+          if (continuedNote) {
+            const mergedEnd = Math.max(
+              continuedNote.startTimeSec + continuedNote.durationSec,
+              absEndSec,
+            );
+            continuedNote.durationSec = mergedEnd - continuedNote.startTimeSec;
+            continue;
+          }
+        }
+
+        allRawNotes.push({
+          startTimeSec: absStartSec,
+          durationSec: n.durationSeconds,
+          pitchMidi,
+          amplitude: n.amplitude,
+          pitchBends: n.pitchBends,
+        });
+      }
+    }
+
+    const doneMsg: AiWorkerResponse = { id: req.id, type: 'RESULT', rawNotes: allRawNotes };
     self.postMessage(doneMsg);
   } catch (err) {
     const errMsg: AiWorkerResponse = {

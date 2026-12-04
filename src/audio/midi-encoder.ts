@@ -82,6 +82,13 @@ function buildSingleTrackChunk(
   const events: RawMidiEvent[] = [];
 
   if (includeTempoMeta) {
+    // Явно задаём размер 4/4 на нулевом тике, чтобы нотные редакторы (MuseScore) не добавляли пустой первый такт
+    events.push({
+      tick: 0,
+      priority: 0,
+      bytes: Array.of(0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08),
+    });
+
     const microsecPerBeat = Math.round(60_000_000 / bpm);
     events.push({
       tick: 0,

@@ -28,13 +28,9 @@ declare const __BASIC_PITCH_MODEL_JSON__: string;
 declare const __BASIC_PITCH_SHARD_B64__: string;
 
 /**
- * Встроенный официальный бандл TensorFlow.js (tf.min.js) со всеми зарегистрированными ядрами.
- */
-declare const __TFJS_BUNDLE_CODE__: string;
-
-/**
  * Скомпилированный минифицированный код Web Worker для ИИ-транскрибации в формате Base64.
  */
 declare const __INLINE_AI_WORKER_B64__: string;
+
 
 
