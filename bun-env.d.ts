@@ -27,10 +27,6 @@ declare const __BASIC_PITCH_MODEL_JSON__: string;
  */
 declare const __BASIC_PITCH_SHARD_B64__: string;
 
-/**
- * Скомпилированный минифицированный код Web Worker для ИИ-транскрибации в формате Base64.
- */
-declare const __INLINE_AI_WORKER_B64__: string;
 
 
 

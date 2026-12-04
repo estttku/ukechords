@@ -128,7 +128,7 @@ async function buildSingleHtml(): Promise<void> {
   const resolvedTfjsPath = (await Bun.file(nestedTfjs).exists()) ? nestedTfjs : rootTfjs;
 
   const theoryWorkerCode = await compileWorkerToString('src/workers/theory.worker.ts');
-  const aiWorkerCode = await compileWorkerToString(
+  const aiWorkerRaw = await compileWorkerToString(
     'src/workers/ai.worker.ts',
     Array.of(createTfjsSingleBundlePlugin(resolvedTfjsPath)),
     {
@@ -137,7 +137,7 @@ async function buildSingleHtml(): Promise<void> {
       __BASIC_PITCH_SHARD_B64__: JSON.stringify(bpAssets.shardB64),
     },
   );
-  const aiWorkerBase64 = Buffer.from(aiWorkerCode, 'utf8').toString('base64');
+  const safeAiWorkerCode = aiWorkerRaw.replace(/<\/script>/gi, '<\\/script>');
 
   const jsBuild = await Bun.build({
     entrypoints: Array.of(frontendEntry),
@@ -147,7 +147,6 @@ async function buildSingleHtml(): Promise<void> {
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),
       __INLINE_WORKER_CODE__: JSON.stringify(theoryWorkerCode),
-      __INLINE_AI_WORKER_B64__: JSON.stringify(aiWorkerBase64),
     },
   });
 
@@ -186,7 +185,8 @@ async function buildSingleHtml(): Promise<void> {
     .replace('<link rel="stylesheet" href="./index.css" />', () => `<style>${safeCssCode}</style>`)
     .replace(
       '<script type="module" src="./frontend.tsx"></script>',
-      () => `<script>${safeJsCode}</script>`,
+      () =>
+        `<script type="text/plain" id="ai-worker-src">${safeAiWorkerCode}</script>\n    <script>${safeJsCode}</script>`,
     );
 
   const finalPath = path.join(outdir, 'index.html');

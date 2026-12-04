@@ -15,15 +15,9 @@ class AiWorkerClient {
     }
 
     try {
-      const inlineB64 =
-        typeof __INLINE_AI_WORKER_B64__ !== 'undefined' ? __INLINE_AI_WORKER_B64__ : '';
-      if (inlineB64.length > 0) {
-        const binary = atob(inlineB64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        const blob = new Blob(Array.of(bytes), {
+      const inlineCode = document.getElementById('ai-worker-src')?.textContent ?? '';
+      if (inlineCode.length > 0) {
+        const blob = new Blob(Array.of(inlineCode), {
           type: 'application/javascript',
         });
         this.workerUrl = URL.createObjectURL(blob);
