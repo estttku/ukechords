@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { SupportedLocale } from '../i18n';
 import type {
+  AiMidiGenerationItem,
   CustomPickPatternItem,
   CustomStrumPatternItem,
   FavoriteChordItem,
@@ -46,8 +47,12 @@ export interface AppState {
   favoriteProgressions: FavoriteProgressionItem[];
   selectedChordRoot: string;
   selectedChordType: string;
+  aiGenerations: AiMidiGenerationItem[];
 
   setUiFontScale: (val: number) => void;
+  addAiGeneration: (item: AiMidiGenerationItem) => void;
+  deleteAiGeneration: (id: string) => void;
+  clearAiGenerations: () => void;
   addTrainerStat: (item: TrainerStatPoint) => void;
   clearTrainerStats: () => void;
   setNoiseThreshold: (val: number) => void;
@@ -145,8 +150,18 @@ export const useAppStore = create<AppState>()(
       favoriteProgressions: [],
       selectedChordRoot: 'C',
       selectedChordType: 'maj',
+      aiGenerations: [],
 
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
+      addAiGeneration: (item) =>
+        set((state) => ({
+          aiGenerations: Array.of(item, ...state.aiGenerations.slice(0, 29)),
+        })),
+      deleteAiGeneration: (id) =>
+        set((state) => ({
+          aiGenerations: state.aiGenerations.filter((g) => g.id !== id),
+        })),
+      clearAiGenerations: () => set({ aiGenerations: [] }),
       setActiveTab: (activeTab) => set({ activeTab }),
       setTheme: (theme) => {
         applyThemeToDom(theme);

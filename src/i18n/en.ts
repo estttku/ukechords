@@ -11,7 +11,7 @@ export const enDictionary: Record<TranslationKey, string> = {
   nav_namer: 'Chord Namer',
   nav_scales: 'Scales',
   nav_keys: 'Keys',
-  nav_tuner: 'Tuner',
+  nav_tuner: 'Toolkit',
   nav_jam: 'Jam Looper',
   nav_viewer: 'Song Viewer',
   nav_trainer: 'Trainer',
@@ -80,7 +80,7 @@ export const enDictionary: Record<TranslationKey, string> = {
   keys_title: 'Key Signatures & Circle of Fifths',
   keys_diatonic_chords: 'Diatonic Chords',
   keys_relative: 'Relative Key',
-  tuner_title: 'Chromatic Microphone Tuner',
+  tuner_title: 'Tuner',
   tuner_start: 'Start Microphone',
   tuner_stop: 'Stop',
   tuner_in_tune: 'In Tune',
@@ -277,4 +277,124 @@ export const enDictionary: Record<TranslationKey, string> = {
   trainer_dir_asc: 'Ascending',
   trainer_dir_desc: 'Descending',
   trainer_dir_all: 'All',
+  tools_tab_tuner: 'Tuner',
+  tools_tab_ai: 'AI Recognition',
+  ai_warn_title: 'Important Device Hardware Warning',
+  ai_warn_thermal:
+    'Neural network inference runs locally on your device processor. Do not use smartphones or tablets for transcribing long audio tracks — mobile devices without active cooling may overheat, burn out, or suffer permanent thermal degradation of the battery and SoC.',
+  ai_tips_title: 'How to achieve the cleanest transcription results:',
+  ai_tip_1:
+    'Use clean instrumental tracks featuring a single instrument (guitar, ukulele, piano) with no vocals or drums.',
+  ai_tip_2:
+    'Avoid heavy distortion and dense reverb — clean acoustic or nylon strings produce far fewer false notes.',
+  ai_tip_3:
+    'For stereo tracks with instruments panned left and right, use the "2 Tracks" mode to separate melody and accompaniment into one MIDI file, or isolate a single channel if the other side (e.g., bass or percussion) interferes.',
+  ai_sliders_guide_title: 'How the neural network threshold sliders work:',
+  ai_slider_desc_onset:
+    'Note Onset Threshold — sets how distinct a pluck or pick attack must be for the model to register the start of a new note.',
+  ai_slider_desc_frame:
+    'Note Sustain Threshold — controls how quiet a decaying string can get before the note ends in the MIDI output.',
+  ai_slider_desc_len:
+    'Min Note Duration — filters out any transient sounds shorter than this threshold (pick clicks, fret buzz, finger slides).',
+  ai_case_too_many_title: 'If there are too many notes (false overtones and noise):',
+  ai_case_too_many_desc:
+    'Raise Onset Threshold to 0.55–0.65, Sustain Threshold to 0.40–0.45, and increase Min Duration to 80–110 ms.',
+  ai_case_too_few_title: 'If too few notes are detected (quiet fingerpicking or legato missed):',
+  ai_case_too_few_desc:
+    'Lower Onset Threshold to 0.30–0.35, Sustain Threshold to 0.20–0.25, and reduce Min Duration to 35–45 ms.',
+  ai_weights_title: 'Neural Network Model (Basic Pitch)',
+  ai_weights_download: 'Built-in Model',
+  ai_weights_ready: 'Neural weights embedded (100% Offline)',
+  ai_weights_downloading: 'Initializing model...',
+  ai_pre_title: 'Preprocessing',
+  ai_pre_vocal_cancel: 'Remove Center Vocals',
+  ai_pre_vocal_depth: 'Center Cancellation Depth',
+  ai_pre_desc_vocal_cancel:
+    'Subtracts the center channel (L − R) from a stereo track. Works best when lead vocals are panned dead center while guitars or ukuleles are panned left/right. Has no effect on mono tracks or heavily stereo-reverberated vocals.',
+  ai_channel_label: 'Audio Channel Mode',
+  ai_channel_mono: 'Single Instrument (Mono Mix)',
+  ai_channel_left: 'Left Channel Only (L)',
+  ai_channel_right: 'Right Channel Only (R)',
+  ai_channel_l_mel_r_acc: '2 Tracks: L = Melody, R = Accompaniment',
+  ai_channel_r_mel_l_acc: '2 Tracks: R = Melody, L = Accompaniment',
+  ai_instrument_label: 'Instrument Pitch Range',
+  ai_inst_all: 'Full Range (All Notes)',
+  ai_inst_ukulele_high_g: 'Ukulele High-G (C4 and above)',
+  ai_inst_ukulele_low_g: 'Ukulele Low-G (G3 and above)',
+  ai_inst_ukulele_baritone: 'Ukulele Baritone (D3 and above)',
+  ai_inst_guitar: 'Guitar (E2 and above)',
+  ai_inst_piano: 'Piano (Full Range A0–C8)',
+  ai_onset_label: 'Note Onset Threshold',
+  ai_frame_label: 'Note Sustain Threshold',
+  ai_min_len_label: 'Min Note Duration',
+  ai_pp_master: 'Post-Processing',
+  ai_pp_noise: 'Quiet Noise Filter',
+  ai_pp_legato: 'Merge Split Legato Notes',
+  ai_pp_debounce: 'String Buzz Debounce',
+  ai_pp_semitones: 'Remove ±1 Semitone Bleed',
+  ai_pp_harmonics: 'Suppress Octave Overtones',
+  ai_pp_strum_align: 'Align Chord Strums',
+  ai_pp_polyphony: 'String Polyphony Limiter',
+  ai_pp_desc_master:
+    'Post-Processing — toggles the algorithmic cleanup pipeline applied to raw neural network predictions.',
+  ai_pp_desc_noise:
+    'Quiet Noise Filter — removes low-amplitude finger slides and body resonance below the volume floor.',
+  ai_pp_desc_legato:
+    'Merge Split Legato Notes — joins consecutive identical notes separated by a gap shorter than 75 ms.',
+  ai_pp_desc_debounce:
+    'String Buzz Debounce — prevents a single string buzz from triggering duplicate notes within 55 ms.',
+  ai_pp_desc_semitones:
+    'Remove ±1 Semitone Bleed — drops weaker adjacent semitone ghosts caused by vibrato or string bends.',
+  ai_pp_desc_harmonics:
+    'Suppress Octave Overtones — filters out +12, +19, and +24 semitone harmonics above a louder fundamental.',
+  ai_pp_desc_strum_align:
+    'Align Chord Strums — snaps staggered strummed notes within 35 ms to the same start time for clean chords.',
+  ai_pp_desc_polyphony:
+    'String Polyphony Limiter — caps simultaneous voices to match the instrument (4 for ukulele, 6 for guitar).',
+  ai_pp_percussion: 'Suppress Percussive Clicks',
+  ai_pp_velocity: 'Normalize Note Velocity',
+  ai_pp_quantize: 'Quantize to 1/16 Grid',
+  ai_pp_desc_percussion:
+    'Filters out broadband transient bursts caused by body thumps and palm-mute chucks.',
+  ai_pp_desc_velocity:
+    'Balances overly quiet and overly loud plucks into an even, musical MIDI velocity range.',
+  ai_pp_desc_quantize:
+    'Auto-detects song tempo (Auto-BPM) and snaps notes to a smart 1/8 + 1/16 rhythm grid without cluttered rests.',
+  ai_pp_grace_notes: 'Clean Accidental Chord Grace Notes',
+  ai_pp_chord_damper: 'Damp Tails on Chord Change',
+  ai_pp_split_bass: 'Split into 2 Tracks (Bass / Melody)',
+  ai_pp_key_snap: 'Snap Notes to Musical Key',
+  ai_pp_desc_grace_notes:
+    'Removes accidental quiet micro-notes (< 85 ms) brushed while sustaining a chord.',
+  ai_pp_desc_chord_damper:
+    'Trims lingering note tails whenever a new chord enters, preventing messy ties across barlines.',
+  ai_pp_desc_split_bass:
+    'Separates bass notes (below D3) and upper melody into two dedicated MIDI tracks for clean sheet music.',
+  ai_pp_desc_key_snap:
+    'Corrects isolated chromatic pitch errors by snapping them to the nearest scale degree of the selected key.',
+  ai_pick_audio: 'Open Audio or Video from Disk',
+  ai_no_file: 'No media file selected',
+  ai_decoding_media: 'Extracting audio track...',
+  ai_preview_fragment: 'Preview Selection',
+  ai_selected_duration: 'duration',
+  ai_reset_trim: 'Reset Trim',
+  ai_cancel_btn: 'Stop',
+  ai_cancelled_status: 'Transcription stopped',
+  ai_bass_split_label: 'Bass / Melody Split Point',
+  ai_pp_add_percussion: 'Add Percussion Track',
+  ai_pp_desc_add_percussion:
+    'Detects body taps and muted string chucks, adding a dedicated GM Percussion track (MIDI Channel 10).',
+  ai_start_btn: 'Run MIDI Generation',
+  ai_processing: 'Transcribing notes...',
+  ai_download_midi: 'Download Result (.mid)',
+  ai_history_title: 'Previous Generation Results',
+  ai_history_empty: 'No transcriptions yet. Open an audio file and run AI recognition.',
+  ai_result_deleted: 'Generation result deleted.',
+  ai_notes_word: 'notes',
+  ai_clear_all: 'Clear',
+  ai_all_deleted: 'All results cleared.',
+  ai_already_generated_hint: 'Generation for this file and current settings is already completed',
+  ai_pp_tip_footer:
+    'Tip: enabling "Quantize to 1/16 Grid", "Split into 2 Tracks", or "Snap Notes to Musical Key" may produce a more cluttered score.',
+  ai_reset_settings: 'Reset Settings',
 };

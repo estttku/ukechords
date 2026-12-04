@@ -166,3 +166,25 @@ export interface TrainerStatPoint {
   difficultyLevel: number;
   difficultyLabel: string;
 }
+
+/**
+ * Сохранённый результат ИИ-распознавания аудио в MIDI.
+ */
+export type AiChannelMode =
+  | 'mono'
+  | 'stereo-left'
+  | 'stereo-right'
+  | 'stereo-l-melody-r-accomp'
+  | 'stereo-r-melody-l-accomp';
+
+export interface AiMidiGenerationItem {
+  id: string;
+  fileName: string;
+  notesCount: number;
+  durationSec: number;
+  channelMode: AiChannelMode;
+  createdAt: number;
+  midiBase64: string;
+  configSignature?: string;
+  settingsTooltip?: string;
+}

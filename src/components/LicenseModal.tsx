@@ -102,6 +102,10 @@ export function LicenseModal({ isOpen, onClose }: LicenseModalProps): ReactNode 
               <li>• Zustand & idb-keyval — MIT / Apache-2.0 License</li>
               <li>• Tailwind CSS & Lucide Icons — MIT / ISC License</li>
               <li>• Zod & smol-toml — MIT License</li>
+              <li>
+                • @spotify/basic-pitch (Copyright 2022 Spotify AB) & TensorFlow.js — Apache-2.0
+                License
+              </li>
             </ul>
           </div>
         </div>

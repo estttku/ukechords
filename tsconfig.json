@@ -23,7 +23,8 @@
     "noImplicitOverride": true,
 
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@tensorflow/tfjs": ["./node_modules/@spotify/basic-pitch/node_modules/@tensorflow/tfjs"]
     },
 
     // Some stricter flags (disabled by default)
