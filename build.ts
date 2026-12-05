@@ -176,7 +176,7 @@ async function buildSingleHtml(): Promise<void> {
   const inlinedManifestText = rawManifestText.replace('./icon.svg', iconDataUri);
   const manifestDataUri = `data:application/manifest+json;base64,${Buffer.from(inlinedManifestText, 'utf8').toString('base64')}`;
 
-  const cspMetaTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self' data:; media-src 'self' blob:; connect-src 'none'; form-action 'self'; base-uri 'none';" />`;
+  const cspMetaTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self' data:; media-src 'self' blob:; connect-src 'none'; form-action 'self'; base-uri 'none';" />`;
 
   const standaloneHtml = templateHtml
     .replace('<meta charset="UTF-8" />', () => `<meta charset="UTF-8" />\n    ${cspMetaTag}`)
