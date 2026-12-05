@@ -7,6 +7,8 @@ import type { DetectedMidiNote } from './midi-encoder';
 
 export interface PostProcessSettings {
   enabled: boolean;
+  detectTempo: boolean;
+  customBpm: number | null;
   noiseFilter: boolean;
   mergeLegato: boolean;
   legatoGapMs: number;
@@ -32,9 +34,11 @@ export interface PostProcessSettings {
 
 export const DEFAULT_POST_PROCESS_SETTINGS: PostProcessSettings = {
   enabled: true,
+  detectTempo: true,
+  customBpm: null,
   noiseFilter: true,
   mergeLegato: true,
-  legatoGapMs: 75,
+  legatoGapMs: 100,
   debounceRetrigger: true,
   suppressSemitones: true,
   suppressHarmonics: true,
@@ -284,11 +288,14 @@ export function applyAiPostProcessing(
 
   let current = [...rawNotes].sort((a, b) => a.startTimeSec - b.startTimeSec);
   const autoBpm = estimateTempoBpmFromNotes(current);
+  const resolvedTempoBpm = settings.detectTempo ? (settings.customBpm ?? autoBpm) : 120;
   const effectiveBpm =
-    settings.quantizeGrid && settings.quantizeBpm !== null ? settings.quantizeBpm : autoBpm;
+    settings.quantizeGrid && settings.quantizeBpm !== null
+      ? settings.quantizeBpm
+      : resolvedTempoBpm;
 
   if (!settings.enabled) {
-    return { notes: current, detectedBpm: 120 };
+    return { notes: current, detectedBpm: effectiveBpm };
   }
 
   if (settings.noiseFilter) current = filterQuietNoise(current);
@@ -298,7 +305,9 @@ export function applyAiPostProcessing(
   if (settings.suppressSemitones) current = filterSemitoneBleed(current);
   if (settings.suppressHarmonics) current = filterHarmonicOvertones(current);
   if (settings.graceNoteCleaner) current = cleanChordGraceNotes(current);
-  if (settings.chordChangeDamper) current = dampTailsOnChordChange(current);
+  if (settings.chordChangeDamper) {
+    current = dampTailsOnChordChange(current).filter((n) => n.durationSec >= 0.085);
+  }
   if (settings.alignStrums) current = alignChordStrums(current, settings.strumAlignMs ?? 35);
   if (settings.limitPolyphony) current = enforceVoicePolyphonyLimit(current, preset);
   if (settings.keySnapEnabled) current = snapNotesToMusicalKey(current, settings.targetKey);

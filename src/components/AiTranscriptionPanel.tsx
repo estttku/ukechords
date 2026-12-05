@@ -9,17 +9,26 @@ import {
   Play,
   RotateCcw,
   Square,
+  X,
 } from 'lucide-react';
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { buildTranscribedResultName } from '../audio/ai-filename';
 import { DEFAULT_POST_PROCESS_SETTINGS, type PostProcessSettings } from '../audio/ai-postprocess';
+import {
+  buildPreviewAndMidiFromCache,
+  type CachedNeuralSession,
+  getStoredNeuralSession,
+  type PreviewAnalysisResult,
+  storeNeuralSessionInMemory,
+} from '../audio/ai-preview-engine';
 import { AiTaskCancelledError, AiTranscriptionController } from '../audio/ai-task-control';
 import { type TranscriptionOptions, transcribeDecodedAudioToMidi } from '../audio/ai-transcriber';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import type { AiMidiGenerationItem } from '../types/music';
 import { aiWorkerClient } from '../workers/ai-worker-client';
-import { AiGenerationHistory, base64ToUint8, triggerMidiDownload } from './AiGenerationHistory';
+import { AiGenerationHistory, triggerMidiDownload } from './AiGenerationHistory';
+import { AiScorePreviewBox, PREVIEW_BARS_PER_PAGE } from './AiScorePreviewBox';
 import { AiTranscriptionGuide } from './AiTranscriptionGuide';
 import { AudioTrimmerWave, formatSecondsTag } from './AudioTrimmerWave';
 
@@ -50,7 +59,10 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function buildConfigSignature(
+/**
+ * Строит сигнатуру параметров нейросети (без настроек постобработки и транспонирования).
+ */
+function buildNeuralOnlySignature(
   file: File | null,
   startSec: number,
   endSec: number,
@@ -61,40 +73,22 @@ function buildConfigSignature(
   onset: number,
   frame: number,
   minLen: number,
-  pp: PostProcessSettings,
 ): string {
   if (!file) return '';
-  const ppFlags = pp.enabled
-    ? Array.of<boolean | string>(
-        pp.noiseFilter,
-        pp.mergeLegato ? `leg${pp.legatoGapMs}` : 'noleg',
-        pp.debounceRetrigger,
-        pp.suppressSemitones,
-        pp.suppressHarmonics,
-        pp.suppressPercussion,
-        pp.graceNoteCleaner,
-        pp.chordChangeDamper,
-        pp.alignStrums ? `aln${pp.strumAlignMs}` : 'noaln',
-        pp.limitPolyphony,
-        pp.normalizeVelocity,
-        pp.quantizeGrid
-          ? `q${pp.quantizeStrength}_${pp.quantizeBpm === null ? 'auto' : pp.quantizeBpm}`
-          : 'noq',
-        pp.splitBassMelody ? `bass${pp.bassSplitMidi}` : 'nobass',
-        pp.addPercussionTrack,
-        pp.keySnapEnabled ? pp.targetKey : 'nokey',
-      )
-        .map((v) => (typeof v === 'boolean' ? (v ? '1' : '0') : v))
-        .join(':')
-    : 'off';
-
   const vcTag = removeCenterVocal ? `vc${vocalCancelDepth.toFixed(2)}` : 'vc0';
-  return `${file.name}:${file.size}:${file.lastModified}|${startSec.toFixed(1)}-${endSec.toFixed(1)}|${vcTag}|${channelMode}|${instrumentPreset}|${onset}|${frame}|${minLen}|${ppFlags}`;
+  return `${file.name}:${file.size}:${file.lastModified}|${startSec.toFixed(1)}-${endSec.toFixed(1)}|${vcTag}|${channelMode}|${instrumentPreset}|${onset}|${frame}|${minLen}`;
 }
+
+/**
+ * Основная панель ИИ-транскрибации аудио в MIDI с живым нотным превью на 4 такта и автотранспонированием.
+ */
 export function AiTranscriptionPanel(): ReactNode {
   const locale = useAppStore((s) => s.locale);
-  const aiGenerations = useAppStore((s) => s.aiGenerations);
   const addAiGeneration = useAppStore((s) => s.addAiGeneration);
+  const dismissedAiPpTip = useAppStore((s) => s.dismissedAiPpTip);
+  const dismissAiPpTip = useAppStore((s) => s.dismissAiPpTip);
+  const dismissedAiPreviewHint = useAppStore((s) => s.dismissedAiPreviewHint);
+  const dismissAiPreviewHint = useAppStore((s) => s.dismissAiPreviewHint);
   const { t } = createTranslator(locale);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -114,6 +108,20 @@ export function AiTranscriptionPanel(): ReactNode {
   const [postProcess, setPostProcess] = useState<PostProcessSettings>(
     DEFAULT_POST_PROCESS_SETTINGS,
   );
+  const [bpmText, setBpmText] = useState<string>('120');
+
+  const [autoTranspose, setAutoTranspose] = useState(true);
+  const [manualTranspose, setManualTranspose] = useState(0);
+  const [neuralSession, setNeuralSession] = useState<CachedNeuralSession | null>(() =>
+    getStoredNeuralSession(),
+  );
+  const [previewPageStartBar, setPreviewPageStartBar] = useState(0);
+  const [ppCommitTick, setPpCommitTick] = useState(0);
+
+  const [hidePpTipSession, setHidePpTipSession] = useState(false);
+  const [neverShowPpTip, setNeverShowPpTip] = useState(false);
+  const [hidePreviewHintSession, setHidePreviewHintSession] = useState(false);
+  const [neverShowPreviewHint, setNeverShowPreviewHint] = useState(false);
 
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcribeProgress, setTranscribeProgress] = useState(0);
@@ -121,26 +129,69 @@ export function AiTranscriptionPanel(): ReactNode {
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const controllerRef = useRef<AiTranscriptionController | null>(null);
+  const previewSectionRef = useRef<HTMLDivElement | null>(null);
+  const postProcessSectionRef = useRef<HTMLDivElement | null>(null);
+  const generateSectionRef = useRef<HTMLDivElement | null>(null);
   const prevSuppressPercussionRef = useRef<boolean>(true);
+  const lastSavedDownloadSigRef = useRef<string>('');
+
+  const commitPostProcessUpdate = (): void => {
+    setPpCommitTick((v) => v + 1);
+  };
+
+  const handleToggleSharedBpmMode = (): void => {
+    const isCurrentlyManual = postProcess.customBpm !== null || postProcess.quantizeBpm !== null;
+    if (isCurrentlyManual) {
+      setPostProcess((prev) => ({
+        ...prev,
+        customBpm: null,
+        quantizeBpm: null,
+      }));
+    } else {
+      setBpmText('120');
+      setPostProcess((prev) => ({
+        ...prev,
+        detectTempo: true,
+        customBpm: 120,
+        quantizeBpm: 120,
+      }));
+    }
+    commitPostProcessUpdate();
+  };
+
+  const commitSharedBpmText = (): void => {
+    const parsed = Number.parseInt(bpmText, 10);
+    if (Number.isNaN(parsed)) {
+      setBpmText(String(postProcess.customBpm ?? postProcess.quantizeBpm ?? 120));
+      return;
+    }
+    const clamped = Math.max(40, Math.min(240, parsed));
+    setBpmText(String(clamped));
+    setPostProcess((prev) => ({
+      ...prev,
+      detectTempo: true,
+      customBpm: clamped,
+      quantizeBpm: clamped,
+    }));
+    commitPostProcessUpdate();
+  };
 
   useEffect(() => {
-    const cancelRunningTask = (): void => {
-      if (controllerRef.current) {
-        controllerRef.current.cancel();
-        controllerRef.current = null;
-      }
+    const cancelTask = (): void => {
+      controllerRef.current?.cancel();
+      controllerRef.current = null;
       aiWorkerClient.terminateCurrentWorker();
     };
-    window.addEventListener('beforeunload', cancelRunningTask);
+    window.addEventListener('beforeunload', cancelTask);
     return () => {
-      window.removeEventListener('beforeunload', cancelRunningTask);
-      cancelRunningTask();
+      window.removeEventListener('beforeunload', cancelTask);
+      cancelTask();
     };
-  }, []);
+  }, Array.of());
 
-  const currentSignature = useMemo(
+  const currentNeuralSig = useMemo(
     () =>
-      buildConfigSignature(
+      buildNeuralOnlySignature(
         selectedFile,
         trimStartSec,
         trimEndSec,
@@ -151,7 +202,6 @@ export function AiTranscriptionPanel(): ReactNode {
         onsetThreshold,
         frameThreshold,
         minNoteDurationMs,
-        postProcess,
       ),
     [
       selectedFile,
@@ -164,14 +214,48 @@ export function AiTranscriptionPanel(): ReactNode {
       onsetThreshold,
       frameThreshold,
       minNoteDurationMs,
-      postProcess,
     ],
   );
 
-  const matchingResult = useMemo(() => {
-    if (!currentSignature) return null;
-    return aiGenerations.find((item) => item.configSignature === currentSignature) ?? null;
-  }, [aiGenerations, currentSignature]);
+  const isNeuralCachedForCurrentParams =
+    neuralSession !== null &&
+    currentNeuralSig !== '' &&
+    neuralSession.neuralSignature === currentNeuralSig;
+
+  // Мгновенный пересчёт превью и актуальных MIDI-байтов из кэша нейросети при изменении постобработки или транспонирования
+  const livePreviewResult = useMemo<PreviewAnalysisResult | null>(() => {
+    void ppCommitTick;
+    if (!isNeuralCachedForCurrentParams || !neuralSession) {
+      return null;
+    }
+    return buildPreviewAndMidiFromCache(neuralSession, postProcess, autoTranspose, manualTranspose);
+  }, [
+    isNeuralCachedForCurrentParams,
+    neuralSession,
+    postProcess,
+    ppCommitTick,
+    autoTranspose,
+    manualTranspose,
+  ]);
+
+  useEffect(() => {
+    if (livePreviewResult) {
+      const maxStart = Math.max(
+        0,
+        Math.floor((livePreviewResult.totalBars - 1) / PREVIEW_BARS_PER_PAGE) *
+          PREVIEW_BARS_PER_PAGE,
+      );
+      if (previewPageStartBar > maxStart) {
+        setPreviewPageStartBar(maxStart);
+      }
+    }
+  }, [livePreviewResult, previewPageStartBar]);
+
+  const effectiveTranspose = livePreviewResult
+    ? livePreviewResult.appliedTranspose
+    : autoTranspose
+      ? 0
+      : manualTranspose;
 
   const togglePostProcessKey = (
     key: Exclude<
@@ -182,6 +266,7 @@ export function AiTranscriptionPanel(): ReactNode {
       | 'strumAlignMs'
       | 'quantizeStrength'
       | 'quantizeBpm'
+      | 'customBpm'
     >,
   ): void => {
     setPostProcess((prev) => {
@@ -199,6 +284,7 @@ export function AiTranscriptionPanel(): ReactNode {
       }
       return { ...prev, [key]: nextVal };
     });
+    commitPostProcessUpdate();
   };
 
   const handleResetSettings = (): void => {
@@ -210,6 +296,10 @@ export function AiTranscriptionPanel(): ReactNode {
     setFrameThreshold(0.45);
     setMinNoteDurationMs(80);
     setPostProcess({ ...DEFAULT_POST_PROCESS_SETTINGS });
+    setBpmText('120');
+    setAutoTranspose(true);
+    setManualTranspose(0);
+    commitPostProcessUpdate();
   };
 
   const handleMediaSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -217,6 +307,9 @@ export function AiTranscriptionPanel(): ReactNode {
     e.target.value = '';
     setSelectedFile(file);
     setDecodedBuffer(null);
+    setNeuralSession(null);
+    storeNeuralSessionInMemory(null);
+    setPreviewPageStartBar(0);
     setErrorText(null);
     setStatusNotice(null);
     if (!file) return;
@@ -240,17 +333,16 @@ export function AiTranscriptionPanel(): ReactNode {
   };
 
   const handleCancelGeneration = (): void => {
-    if (controllerRef.current) {
-      controllerRef.current.cancel();
-      controllerRef.current = null;
-    }
+    controllerRef.current?.cancel();
+    controllerRef.current = null;
     aiWorkerClient.terminateCurrentWorker();
   };
+
   const buildTooltipText = (): string => {
     if (!decodedBuffer) return '';
     const isTrimmed =
       trimStartSec > 0.05 || trimEndSec < Math.max(0.1, decodedBuffer.duration - 0.05);
-    const parts: string[] = [];
+    const parts: string[] = Array.of();
     if (isTrimmed) {
       parts.push(
         `${locale === 'ru' ? 'Отрезок' : 'Segment'}: ${formatSecondsTag(trimStartSec)}–${formatSecondsTag(trimEndSec)}`,
@@ -259,50 +351,22 @@ export function AiTranscriptionPanel(): ReactNode {
     if (removeCenterVocal) {
       parts.push(`${t('ai_pre_vocal_cancel')} (${Math.round(vocalCancelDepth * 100)}%)`);
     }
+    if (effectiveTranspose !== 0) {
+      parts.push(
+        `${t('ai_manual_transpose_label')}: ${effectiveTranspose > 0 ? `+${effectiveTranspose}` : effectiveTranspose}`,
+      );
+    }
     parts.push(`${t('ai_channel_label')}: ${channelMode}`);
     parts.push(`${t('ai_instrument_label')}: ${instrumentPreset}`);
     parts.push(
       `Onset: ${onsetThreshold.toFixed(2)}, Frame: ${frameThreshold.toFixed(2)}, Min: ${minNoteDurationMs} ms`,
     );
-
-    if (!postProcess.enabled) {
-      parts.push(`${t('ai_pp_master')}: OFF`);
-    } else {
-      const activeFeatures: string[] = [];
-      if (postProcess.mergeLegato) {
-        activeFeatures.push(`${t('ai_pp_legato')} (${postProcess.legatoGapMs} ms)`);
-      }
-      if (postProcess.alignStrums) {
-        activeFeatures.push(`${t('ai_pp_strum_align')} (${postProcess.strumAlignMs} ms)`);
-      }
-      if (postProcess.splitBassMelody) {
-        activeFeatures.push(
-          `${t('ai_pp_split_bass')} (${Note.fromMidiSharps(postProcess.bassSplitMidi)})`,
-        );
-      }
-      if (postProcess.addPercussionTrack) {
-        activeFeatures.push(t('ai_pp_add_percussion'));
-      }
-      if (postProcess.quantizeGrid) {
-        const bpmTag =
-          postProcess.quantizeBpm === null
-            ? t('ai_quantize_bpm_auto')
-            : `${postProcess.quantizeBpm} BPM`;
-        activeFeatures.push(`${t('ai_pp_quantize')} (${postProcess.quantizeStrength}%, ${bpmTag})`);
-      }
-      if (postProcess.keySnapEnabled) {
-        activeFeatures.push(`${t('ai_pp_key_snap')} (${postProcess.targetKey})`);
-      }
-      if (activeFeatures.length > 0) {
-        parts.push(activeFeatures.join(', '));
-      }
-    }
     return parts.join(' | ');
   };
 
   const handleRunGeneration = async (): Promise<void> => {
-    if (!selectedFile || !decodedBuffer || matchingResult !== null) return;
-    const signatureAtStart = currentSignature;
+    if (!selectedFile || !decodedBuffer || isNeuralCachedForCurrentParams) return;
+    const sigAtStart = currentNeuralSig;
     const controller = new AiTranscriptionController();
     controllerRef.current = controller;
 
@@ -325,9 +389,35 @@ export function AiTranscriptionPanel(): ReactNode {
           postProcess,
           startSec: trimStartSec,
           endSec: trimEndSec,
+          transposeSemitones: autoTranspose ? 0 : manualTranspose,
         },
         controller,
         (pct) => setTranscribeProgress(pct),
+      );
+
+      const newSession: CachedNeuralSession = {
+        neuralSignature: sigAtStart,
+        fileName: selectedFile.name,
+        channelMode,
+        instrumentPreset,
+        minNoteDurationMs,
+        startSec: trimStartSec,
+        endSec: trimEndSec,
+        totalDurationSec: decodedBuffer.duration,
+        primaryRawNotes: output.primaryRawNotes,
+        secondaryRawNotes: output.secondaryRawNotes,
+        mono22kSamples: output.mono22kSamples,
+      };
+
+      storeNeuralSessionInMemory(newSession);
+      setNeuralSession(newSession);
+      setPreviewPageStartBar(0);
+
+      const initialPreview = buildPreviewAndMidiFromCache(
+        newSession,
+        postProcess,
+        autoTranspose,
+        manualTranspose,
       );
 
       const formattedName = buildTranscribedResultName({
@@ -340,15 +430,18 @@ export function AiTranscriptionPanel(): ReactNode {
         minNoteDurationMs,
       });
 
+      const downloadSig = `${sigAtStart}|${JSON.stringify(postProcess)}|${initialPreview.appliedTranspose}`;
+      lastSavedDownloadSigRef.current = downloadSig;
+
       const item: AiMidiGenerationItem = {
         id: crypto.randomUUID(),
         fileName: formattedName,
-        notesCount: output.notesCount,
-        durationSec: Math.round(output.durationSec),
+        notesCount: initialPreview.notesCount,
+        durationSec: Math.round(initialPreview.activeDurationSec),
         channelMode,
         createdAt: Date.now(),
-        midiBase64: uint8ToBase64(output.midiBytes),
-        configSignature: signatureAtStart,
+        midiBase64: uint8ToBase64(initialPreview.midiBytes),
+        configSignature: downloadSig,
         settingsTooltip: buildTooltipText(),
       };
       addAiGeneration(item);
@@ -364,6 +457,72 @@ export function AiTranscriptionPanel(): ReactNode {
     }
   };
 
+  const handleDownloadCurrentPreviewMidi = (): void => {
+    if (!selectedFile || !decodedBuffer || !livePreviewResult) return;
+
+    const formattedName = buildTranscribedResultName({
+      sourceFileName: selectedFile.name,
+      startSec: trimStartSec,
+      endSec: trimEndSec,
+      totalDurationSec: decodedBuffer.duration,
+      onsetThreshold,
+      frameThreshold,
+      minNoteDurationMs,
+    });
+
+    const downloadSig = `${currentNeuralSig}|${JSON.stringify(postProcess)}|${livePreviewResult.appliedTranspose}`;
+    if (lastSavedDownloadSigRef.current !== downloadSig) {
+      lastSavedDownloadSigRef.current = downloadSig;
+      addAiGeneration({
+        id: crypto.randomUUID(),
+        fileName: formattedName,
+        notesCount: livePreviewResult.notesCount,
+        durationSec: Math.round(livePreviewResult.activeDurationSec),
+        channelMode,
+        createdAt: Date.now(),
+        midiBase64: uint8ToBase64(livePreviewResult.midiBytes),
+        configSignature: downloadSig,
+        settingsTooltip: buildTooltipText(),
+      });
+    }
+
+    triggerMidiDownload(livePreviewResult.midiBytes, formattedName);
+  };
+
+  const waveHighlightRange = useMemo(() => {
+    if (!livePreviewResult) return null;
+    const pageStartOffset = previewPageStartBar * livePreviewResult.barDurationSec;
+    const pageEndOffset = Math.min(
+      livePreviewResult.clippedDurationSec,
+      (previewPageStartBar + PREVIEW_BARS_PER_PAGE) * livePreviewResult.barDurationSec,
+    );
+    return {
+      startSec: livePreviewResult.clippedStartSec + pageStartOffset,
+      endSec: livePreviewResult.clippedStartSec + pageEndOffset,
+    };
+  }, [livePreviewResult, previewPageStartBar]);
+
+  const currentResultDisplayName = useMemo(() => {
+    if (!selectedFile || !decodedBuffer) return '';
+    return buildTranscribedResultName({
+      sourceFileName: selectedFile.name,
+      startSec: trimStartSec,
+      endSec: trimEndSec,
+      totalDurationSec: decodedBuffer.duration,
+      onsetThreshold,
+      frameThreshold,
+      minNoteDurationMs,
+    });
+  }, [
+    selectedFile,
+    decodedBuffer,
+    trimStartSec,
+    trimEndSec,
+    onsetThreshold,
+    frameThreshold,
+    minNoteDurationMs,
+  ]);
+
   type BoolPpKey = Exclude<
     keyof PostProcessSettings,
     | 'enabled'
@@ -373,9 +532,11 @@ export function AiTranscriptionPanel(): ReactNode {
     | 'strumAlignMs'
     | 'quantizeStrength'
     | 'quantizeBpm'
+    | 'customBpm'
   >;
 
   const subCheckboxes: Array<{ key: BoolPpKey; label: string; tip: string }> = Array.of(
+    { key: 'detectTempo', label: t('ai_pp_detect_tempo'), tip: t('ai_pp_desc_detect_tempo') },
     { key: 'noiseFilter', label: t('ai_pp_noise'), tip: t('ai_pp_desc_noise') },
     {
       key: 'mergeLegato',
@@ -405,6 +566,10 @@ export function AiTranscriptionPanel(): ReactNode {
     { key: 'keySnapEnabled', label: t('ai_pp_key_snap'), tip: t('ai_pp_desc_key_snap') },
   );
 
+  const showPpWarningCard = !dismissedAiPpTip && !hidePpTipSession;
+  const showPreviewFastHintCard =
+    livePreviewResult !== null && !dismissedAiPreviewHint && !hidePreviewHintSession;
+
   return (
     <div className="space-y-5 font-code text-xs">
       <AiTranscriptionGuide />
@@ -421,6 +586,33 @@ export function AiTranscriptionPanel(): ReactNode {
       </div>
 
       <div className="p-4 rounded border border-border-subtle bg-bg-primary space-y-4">
+        <div className="pb-3 border-b border-border-subtle flex flex-wrap items-center gap-2.5">
+          <label
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded bg-accent-cyan text-bg-primary font-bold ${
+              isTranscribing || isDecodingMedia
+                ? 'opacity-40 cursor-not-allowed'
+                : 'hover:opacity-90 cursor-pointer'
+            }`}
+          >
+            {isDecodingMedia ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileAudio className="w-4 h-4" />
+            )}
+            <span>{isDecodingMedia ? t('ai_decoding_media') : t('ai_pick_audio')}</span>
+            <input
+              type="file"
+              disabled={isTranscribing || isDecodingMedia}
+              accept="audio/*,video/*,.mp3,.wav,.ogg,.flac,.m4a,.mp4,.webm,.mov,.mkv"
+              onChange={(e) => void handleMediaSelected(e)}
+              className="hidden"
+            />
+          </label>
+          <span className="text-fg-muted truncate max-w-[280px]">
+            {selectedFile ? selectedFile.name : t('ai_no_file')}
+          </span>
+        </div>
+
         <div className="pb-3 border-b border-border-subtle space-y-2">
           <div className="font-bold text-accent-cyan">{t('ai_pre_title')}:</div>
           <div className="flex items-center gap-2">
@@ -562,15 +754,194 @@ export function AiTranscriptionPanel(): ReactNode {
             />
           </label>
         </div>
+
+        <div ref={generateSectionRef} className="pt-3 border-t border-border-subtle space-y-3">
+          {decodedBuffer && (
+            <AudioTrimmerWave
+              audioBuffer={decodedBuffer}
+              startSec={trimStartSec}
+              endSec={trimEndSec}
+              highlightRangeSec={waveHighlightRange}
+              removeCenterVocal={removeCenterVocal}
+              vocalCancelDepth={vocalCancelDepth}
+              disabled={isTranscribing}
+              onChangeRange={(nextS, nextE) => {
+                setTrimStartSec(nextS);
+                setTrimEndSec(nextE);
+              }}
+            />
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              data-tip={
+                !decodedBuffer
+                  ? t('ai_select_file_first_hint')
+                  : isNeuralCachedForCurrentParams
+                    ? t('ai_neural_already_done_hint')
+                    : undefined
+              }
+              className="inline-flex"
+            >
+              <button
+                type="button"
+                disabled={
+                  !decodedBuffer ||
+                  isTranscribing ||
+                  isDecodingMedia ||
+                  isNeuralCachedForCurrentParams
+                }
+                onClick={() => void handleRunGeneration()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {isTranscribing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-4 h-4" />
+                )}
+                <span>
+                  {isTranscribing
+                    ? `${t('ai_processing')} ${transcribeProgress}%`
+                    : t('ai_start_btn')}
+                </span>
+              </button>
+            </span>
+
+            {isTranscribing && (
+              <button
+                type="button"
+                onClick={handleCancelGeneration}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-accent-red/50 bg-accent-red/15 text-accent-red font-bold hover:bg-accent-red/25 cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5" />
+                <span>{t('ai_cancel_btn')}</span>
+              </button>
+            )}
+
+            {livePreviewResult && (
+              <button
+                type="button"
+                onClick={() =>
+                  postProcessSectionRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                  })
+                }
+                className="text-accent-cyan underline hover:opacity-85 font-semibold cursor-pointer ml-1"
+              >
+                {t('ai_scroll_to_pp_link')}
+              </button>
+            )}
+          </div>
+
+          {statusNotice && (
+            <div className="p-2.5 rounded border border-accent-yellow/45 bg-accent-yellow/10 text-accent-yellow">
+              {statusNotice}
+            </div>
+          )}
+
+          {errorText && (
+            <div className="p-2.5 rounded border border-accent-red/50 bg-accent-red/10 text-accent-red">
+              {errorText}
+            </div>
+          )}
+
+          {livePreviewResult && (
+            <div className="p-3 rounded border border-accent-green/50 bg-accent-green/10 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-accent-green font-bold">
+                {currentResultDisplayName} — {livePreviewResult.notesCount} {t('ai_notes_word')}
+              </span>
+              <button
+                type="button"
+                onClick={handleDownloadCurrentPreviewMidi}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t('ai_download_midi')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div ref={previewSectionRef} className="space-y-2.5">
+          <AiScorePreviewBox
+            preview={livePreviewResult}
+            pageStartBar={previewPageStartBar}
+            onChangePageStartBar={setPreviewPageStartBar}
+            autoTranspose={autoTranspose}
+            manualTranspose={manualTranspose}
+            onToggleAutoTranspose={() => {
+              setAutoTranspose((prev) => {
+                const next = !prev;
+                if (!next) {
+                  setManualTranspose(0);
+                }
+                return next;
+              });
+            }}
+            onChangeManualTranspose={setManualTranspose}
+            onScrollToGenerate={() =>
+              generateSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }
+            disabled={isTranscribing}
+          />
+
+          {showPreviewFastHintCard && (
+            <div className="p-2.5 rounded border border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <p className="leading-relaxed">{t('ai_preview_fast_hint')}</p>
+                <button
+                  type="button"
+                  title={t('hint_close')}
+                  onClick={() => {
+                    if (neverShowPreviewHint) dismissAiPreviewHint();
+                    setHidePreviewHintSession(true);
+                  }}
+                  className="p-0.5 rounded text-accent-cyan/70 hover:text-accent-red cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between pt-1.5 border-t border-accent-cyan/20 text-[11px]">
+                <label className="inline-flex items-center gap-1.5 text-accent-cyan/85 hover:text-accent-cyan cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={neverShowPreviewHint}
+                    onChange={(e) => setNeverShowPreviewHint(e.target.checked)}
+                    className="accent-accent-cyan cursor-pointer"
+                  />
+                  <span>{t('hint_dont_show_again')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (neverShowPreviewHint) dismissAiPreviewHint();
+                    setHidePreviewHintSession(true);
+                  }}
+                  className="px-2 py-0.5 rounded border border-accent-cyan/40 bg-bg-secondary/60 text-accent-cyan hover:border-accent-cyan cursor-pointer"
+                >
+                  {t('hint_close')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="pt-3 border-t border-border-subtle space-y-2.5">
-          <div className="inline-flex items-center gap-1.5">
-            <label className="inline-flex items-center gap-2 font-bold text-accent-purple cursor-pointer">
+          <div ref={postProcessSectionRef} className="inline-flex items-center gap-1.5">
+            <label
+              className={`inline-flex items-center gap-2 font-bold ${
+                isTranscribing
+                  ? 'text-fg-muted opacity-45 cursor-not-allowed'
+                  : 'text-accent-purple cursor-pointer'
+              }`}
+            >
               <input
                 type="checkbox"
                 disabled={isTranscribing}
                 checked={postProcess.enabled}
                 onChange={() => togglePostProcessKey('enabled')}
-                className="accent-accent-purple cursor-pointer"
+                className="accent-accent-purple cursor-pointer disabled:cursor-not-allowed"
               />
               <span>{t('ai_pp_master')}</span>
             </label>
@@ -627,10 +998,57 @@ export function AiTranscriptionPanel(): ReactNode {
                         </label>
                       </div>
 
+                      {cb.key === 'detectTempo' &&
+                        postProcess.enabled &&
+                        postProcess.detectTempo && (
+                          <div
+                            className={`pl-5 flex items-center gap-1.5 text-[11px] ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={isTranscribing}
+                              onClick={handleToggleSharedBpmMode}
+                              className={`px-2 py-0.5 rounded border cursor-pointer disabled:cursor-not-allowed ${
+                                postProcess.customBpm === null
+                                  ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                                  : 'border-border-subtle bg-bg-secondary text-fg-muted hover:text-fg-primary'
+                              }`}
+                            >
+                              {postProcess.customBpm === null
+                                ? `${t('ai_quantize_bpm_auto')}${livePreviewResult ? `:${Math.round(livePreviewResult.bpm)}` : ''}`
+                                : t('ai_quantize_bpm_manual')}
+                            </button>
+
+                            {postProcess.customBpm !== null && (
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                disabled={isTranscribing}
+                                maxLength={3}
+                                value={bpmText}
+                                onChange={(e) => setBpmText(e.target.value.replace(/[^\d]/g, ''))}
+                                onBlur={commitSharedBpmText}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  }
+                                }}
+                                className="w-14 px-1.5 py-0.5 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange disabled:cursor-not-allowed"
+                              />
+                            )}
+                          </div>
+                        )}
+
                       {cb.key === 'mergeLegato' &&
                         postProcess.enabled &&
                         postProcess.mergeLegato && (
-                          <div className="pl-5 space-y-1 max-w-[185px]">
+                          <div
+                            className={`pl-5 space-y-1 max-w-[185px] ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
                             <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
                               <span className="truncate">{t('ai_legato_gap_label')}:</span>
                               <strong className="text-accent-cyan shrink-0">
@@ -650,7 +1068,9 @@ export function AiTranscriptionPanel(): ReactNode {
                                   legatoGapMs: Number(e.target.value),
                                 }))
                               }
-                              className="w-full accent-accent-cyan cursor-pointer"
+                              onPointerUp={commitPostProcessUpdate}
+                              onKeyUp={commitPostProcessUpdate}
+                              className="w-full accent-accent-cyan cursor-pointer disabled:cursor-not-allowed"
                             />
                           </div>
                         )}
@@ -658,7 +1078,11 @@ export function AiTranscriptionPanel(): ReactNode {
                       {cb.key === 'alignStrums' &&
                         postProcess.enabled &&
                         postProcess.alignStrums && (
-                          <div className="pl-5 space-y-1 max-w-[185px]">
+                          <div
+                            className={`pl-5 space-y-1 max-w-[185px] ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
                             <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
                               <span className="truncate">{t('ai_strum_align_label')}:</span>
                               <strong className="text-accent-purple shrink-0">
@@ -678,7 +1102,9 @@ export function AiTranscriptionPanel(): ReactNode {
                                   strumAlignMs: Number(e.target.value),
                                 }))
                               }
-                              className="w-full accent-accent-purple cursor-pointer"
+                              onPointerUp={commitPostProcessUpdate}
+                              onKeyUp={commitPostProcessUpdate}
+                              className="w-full accent-accent-purple cursor-pointer disabled:cursor-not-allowed"
                             />
                           </div>
                         )}
@@ -686,7 +1112,11 @@ export function AiTranscriptionPanel(): ReactNode {
                       {cb.key === 'quantizeGrid' &&
                         postProcess.enabled &&
                         postProcess.quantizeGrid && (
-                          <div className="pl-5 space-y-2 max-w-[195px]">
+                          <div
+                            className={`pl-5 space-y-2 max-w-[195px] ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
                             <div className="space-y-1">
                               <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
                                 <span className="truncate">{t('ai_quantize_strength_label')}:</span>
@@ -707,7 +1137,9 @@ export function AiTranscriptionPanel(): ReactNode {
                                     quantizeStrength: Number(e.target.value),
                                   }))
                                 }
-                                className="w-full accent-accent-green cursor-pointer"
+                                onPointerUp={commitPostProcessUpdate}
+                                onKeyUp={commitPostProcessUpdate}
+                                className="w-full accent-accent-green cursor-pointer disabled:cursor-not-allowed"
                               />
                             </div>
 
@@ -715,41 +1147,33 @@ export function AiTranscriptionPanel(): ReactNode {
                               <button
                                 type="button"
                                 disabled={isTranscribing}
-                                onClick={() =>
-                                  setPostProcess((prev) => ({
-                                    ...prev,
-                                    quantizeBpm: prev.quantizeBpm === null ? 120 : null,
-                                  }))
-                                }
-                                className={`px-2 py-0.5 rounded border cursor-pointer ${
+                                onClick={handleToggleSharedBpmMode}
+                                className={`px-2 py-0.5 rounded border cursor-pointer disabled:cursor-not-allowed ${
                                   postProcess.quantizeBpm === null
                                     ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
                                     : 'border-border-subtle bg-bg-secondary text-fg-muted hover:text-fg-primary'
                                 }`}
                               >
                                 {postProcess.quantizeBpm === null
-                                  ? t('ai_quantize_bpm_auto')
+                                  ? `${t('ai_quantize_bpm_auto')}${livePreviewResult ? `:${Math.round(livePreviewResult.bpm)}` : ''}`
                                   : t('ai_quantize_bpm_manual')}
                               </button>
 
                               {postProcess.quantizeBpm !== null && (
                                 <input
-                                  type="number"
+                                  type="text"
+                                  inputMode="numeric"
                                   disabled={isTranscribing}
-                                  min={40}
-                                  max={240}
-                                  value={postProcess.quantizeBpm}
-                                  onChange={(e) => {
-                                    const val = Math.max(
-                                      40,
-                                      Math.min(240, Number(e.target.value) || 120),
-                                    );
-                                    setPostProcess((prev) => ({
-                                      ...prev,
-                                      quantizeBpm: val,
-                                    }));
+                                  maxLength={3}
+                                  value={bpmText}
+                                  onChange={(e) => setBpmText(e.target.value.replace(/[^\d]/g, ''))}
+                                  onBlur={commitSharedBpmText}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.currentTarget.blur();
+                                    }
                                   }}
-                                  className="w-14 px-1.5 py-0.5 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange"
+                                  className="w-14 px-1.5 py-0.5 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange disabled:cursor-not-allowed"
                                 />
                               )}
                             </div>
@@ -759,7 +1183,11 @@ export function AiTranscriptionPanel(): ReactNode {
                       {cb.key === 'splitBassMelody' &&
                         postProcess.enabled &&
                         postProcess.splitBassMelody && (
-                          <div className="pl-5 space-y-1 max-w-[185px]">
+                          <div
+                            className={`pl-5 space-y-1 max-w-[185px] ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
                             <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
                               <span className="truncate">{t('ai_bass_split_label')}:</span>
                               <strong className="text-accent-orange shrink-0">
@@ -780,7 +1208,9 @@ export function AiTranscriptionPanel(): ReactNode {
                                   bassSplitMidi: Number(e.target.value),
                                 }))
                               }
-                              className="w-full accent-accent-orange cursor-pointer"
+                              onPointerUp={commitPostProcessUpdate}
+                              onKeyUp={commitPostProcessUpdate}
+                              className="w-full accent-accent-orange cursor-pointer disabled:cursor-not-allowed"
                             />
                           </div>
                         )}
@@ -788,14 +1218,19 @@ export function AiTranscriptionPanel(): ReactNode {
                       {cb.key === 'keySnapEnabled' &&
                         postProcess.enabled &&
                         postProcess.keySnapEnabled && (
-                          <div className="pl-5">
+                          <div
+                            className={`pl-5 ${
+                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
+                            }`}
+                          >
                             <select
                               disabled={isTranscribing}
                               value={postProcess.targetKey}
-                              onChange={(e) =>
-                                setPostProcess((prev) => ({ ...prev, targetKey: e.target.value }))
-                              }
-                              className="w-full max-w-[180px] px-2 py-1 rounded border border-border-subtle bg-bg-secondary text-accent-green font-bold outline-none cursor-pointer"
+                              onChange={(e) => {
+                                setPostProcess((prev) => ({ ...prev, targetKey: e.target.value }));
+                                commitPostProcessUpdate();
+                              }}
+                              className="w-full max-w-[180px] px-2 py-1 rounded border border-border-subtle bg-bg-secondary text-accent-green font-bold outline-none cursor-pointer disabled:cursor-not-allowed"
                             >
                               {KEY_OPTIONS.map((k) => (
                                 <option key={k} value={k}>
@@ -824,127 +1259,47 @@ export function AiTranscriptionPanel(): ReactNode {
             </button>
           </div>
 
-          <p className="p-2.5 rounded border border-accent-yellow/35 bg-accent-yellow/10 text-accent-yellow/90 leading-relaxed">
-            {t('ai_pp_tip_footer')}
-          </p>
-        </div>
-
-        <div className="pt-3 border-t border-border-subtle space-y-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border-subtle bg-bg-tertiary text-fg-primary ${
-                isTranscribing || isDecodingMedia
-                  ? 'opacity-45 cursor-not-allowed'
-                  : 'hover:border-accent-cyan cursor-pointer'
-              }`}
-            >
-              {isDecodingMedia ? (
-                <Loader2 className="w-3.5 h-3.5 text-accent-cyan animate-spin" />
-              ) : (
-                <FileAudio className="w-3.5 h-3.5 text-accent-cyan" />
-              )}
-              <span>{isDecodingMedia ? t('ai_decoding_media') : t('ai_pick_audio')}</span>
-              <input
-                type="file"
-                disabled={isTranscribing || isDecodingMedia}
-                accept="audio/*,video/*,.mp3,.wav,.ogg,.flac,.m4a,.mp4,.webm,.mov,.mkv"
-                onChange={(e) => void handleMediaSelected(e)}
-                className="hidden"
-              />
-            </label>
-            <span className="text-fg-muted truncate max-w-[280px]">
-              {selectedFile ? selectedFile.name : t('ai_no_file')}
-            </span>
-          </div>
-
-          {decodedBuffer && (
-            <AudioTrimmerWave
-              audioBuffer={decodedBuffer}
-              startSec={trimStartSec}
-              endSec={trimEndSec}
-              removeCenterVocal={removeCenterVocal}
-              vocalCancelDepth={vocalCancelDepth}
-              disabled={isTranscribing}
-              onChangeRange={(nextS, nextE) => {
-                setTrimStartSec(nextS);
-                setTrimEndSec(nextE);
-              }}
-            />
+          {showPpWarningCard && (
+            <div className="p-2.5 rounded border border-accent-yellow/35 bg-accent-yellow/10 text-accent-yellow/90 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <p className="leading-relaxed">{t('ai_pp_tip_footer')}</p>
+                <button
+                  type="button"
+                  title={t('hint_close')}
+                  onClick={() => {
+                    if (neverShowPpTip) dismissAiPpTip();
+                    setHidePpTipSession(true);
+                  }}
+                  className="p-0.5 rounded text-accent-yellow/70 hover:text-accent-red cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between pt-1.5 border-t border-accent-yellow/20 text-[11px]">
+                <label className="inline-flex items-center gap-1.5 text-accent-yellow/80 hover:text-accent-yellow cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={neverShowPpTip}
+                    onChange={(e) => setNeverShowPpTip(e.target.checked)}
+                    className="accent-accent-yellow cursor-pointer"
+                  />
+                  <span>{t('hint_dont_show_again')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (neverShowPpTip) dismissAiPpTip();
+                    setHidePpTipSession(true);
+                  }}
+                  className="px-2 py-0.5 rounded border border-accent-yellow/35 bg-bg-secondary/60 text-accent-yellow hover:border-accent-yellow cursor-pointer"
+                >
+                  {t('hint_close')}
+                </button>
+              </div>
+            </div>
           )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              data-tip={matchingResult ? t('ai_already_generated_hint') : undefined}
-              className="inline-flex"
-            >
-              <button
-                type="button"
-                disabled={
-                  !decodedBuffer || isTranscribing || isDecodingMedia || matchingResult !== null
-                }
-                onClick={() => void handleRunGeneration()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {isTranscribing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Play className="w-4 h-4" />
-                )}
-                <span>
-                  {isTranscribing
-                    ? `${t('ai_processing')} ${transcribeProgress}%`
-                    : t('ai_start_btn')}
-                </span>
-              </button>
-            </span>
-
-            {isTranscribing && (
-              <button
-                type="button"
-                onClick={handleCancelGeneration}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-accent-red/50 bg-accent-red/15 text-accent-red font-bold hover:bg-accent-red/25 cursor-pointer"
-              >
-                <Square className="w-3.5 h-3.5" />
-                <span>{t('ai_cancel_btn')}</span>
-              </button>
-            )}
-          </div>
         </div>
-
-        {statusNotice && (
-          <div className="p-2.5 rounded border border-accent-yellow/45 bg-accent-yellow/10 text-accent-yellow">
-            {statusNotice}
-          </div>
-        )}
-
-        {errorText && (
-          <div className="p-2.5 rounded border border-accent-red/50 bg-accent-red/10 text-accent-red">
-            {errorText}
-          </div>
-        )}
-
-        {matchingResult && (
-          <div className="p-3 rounded border border-accent-green/50 bg-accent-green/10 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-accent-green font-bold">
-              {matchingResult.fileName} — {matchingResult.notesCount} {t('ai_notes_word')}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                triggerMidiDownload(
-                  base64ToUint8(matchingResult.midiBase64),
-                  matchingResult.fileName,
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{t('ai_download_midi')}</span>
-            </button>
-          </div>
-        )}
       </div>
-
       <AiGenerationHistory />
     </div>
   );

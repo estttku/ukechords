@@ -1,10 +1,10 @@
 import type { AiChannelMode } from '../types/music';
 import { aiWorkerClient } from '../workers/ai-worker-client';
+import { detectChordsInBars, transposeMidiNotes } from './ai-chord-detect';
 import { buildPercussionMidiNotes, detectPercussiveEventsFromSamples } from './ai-percussion';
 import { applyAiPostProcessing, type PostProcessSettings } from './ai-postprocess';
 import type { AiTranscriptionController } from './ai-task-control';
 import {
-  buildMidiBlobFromNotes,
   buildMultiTrackMidiBlob,
   type DetectedMidiNote,
   type MidiTrackInput,
@@ -121,12 +121,16 @@ export interface TranscriptionOptions {
   postProcess: PostProcessSettings;
   startSec?: number;
   endSec?: number;
+  transposeSemitones?: number;
 }
 
 export interface TranscriptionOutput {
   midiBytes: Uint8Array;
   notesCount: number;
   durationSec: number;
+  primaryRawNotes: DetectedMidiNote[];
+  secondaryRawNotes: DetectedMidiNote[] | null;
+  mono22kSamples: Float32Array;
 }
 
 /**
@@ -354,7 +358,7 @@ export async function transcribeDecodedAudioToMidi(
     controller.checkpoint();
     onProgress(95);
 
-    const effectiveBpm = options.postProcess.enabled ? melodyRes.detectedBpm : 120;
+    const effectiveBpm = melodyRes.detectedBpm;
     let percNotes: DetectedMidiNote[] = [];
     if (wantPercussion) {
       const longTimes = Array.of(...melodyRes.notes, ...accompRes.notes)
@@ -368,28 +372,59 @@ export async function transcribeDecodedAudioToMidi(
       percNotes = buildPercussionMidiNotes(percEvents);
     }
 
-    const stereoGroups = Array.of(melodyRes.notes, accompRes.notes, percNotes);
+    const shiftSemi = options.transposeSemitones ?? 0;
+    const shiftedMelody = transposeMidiNotes(melodyRes.notes, shiftSemi);
+    const shiftedAccomp = transposeMidiNotes(accompRes.notes, shiftSemi);
+
+    const stereoGroups = Array.of(shiftedMelody, shiftedAccomp, percNotes);
     const trimmedLeadSec = trimLeadingSilenceOffset(stereoGroups, options.minNoteDurationMs);
     const activeDurationSec = trimTrailingSilenceAndArtifacts(
       stereoGroups,
       options.minNoteDurationMs,
     );
 
+    const { barChords } = detectChordsInBars(
+      Array.of(...shiftedMelody, ...shiftedAccomp),
+      effectiveBpm,
+      4,
+    );
+    const chordMarkers = barChords.map((c) => ({ timeSec: c.timeSec, symbol: c.symbol }));
+
     const tracks: MidiTrackInput[] = Array.of(
-      { trackName: 'Melody', channel: 0, program: 24, notes: melodyRes.notes },
-      { trackName: 'Accompaniment', channel: 1, program: 25, notes: accompRes.notes },
+      { trackName: 'Melody', channel: 0, program: 24, notes: shiftedMelody, chordMarkers },
+      { trackName: 'Accompaniment', channel: 1, program: 25, notes: shiftedAccomp },
     );
     if (percNotes.length > 0) {
       tracks.push({ trackName: 'Percussion', channel: 9, program: 0, notes: percNotes });
     }
 
+    const rawPrimaryCopy = await getOrInferRawNotes(
+      decoded,
+      `dual_${melodySide}`,
+      melodyBuf,
+      options,
+      controller,
+      () => {},
+    );
+    const rawSecondaryCopy = await getOrInferRawNotes(
+      decoded,
+      `dual_${accompSide}`,
+      accompBuf,
+      options,
+      controller,
+      () => {},
+    );
+
     const midiBytes = buildMultiTrackMidiBlob(tracks, effectiveBpm);
     onProgress(100);
     return {
       midiBytes,
-      notesCount: melodyRes.notes.length + accompRes.notes.length + percNotes.length,
+      notesCount: shiftedMelody.length + shiftedAccomp.length + percNotes.length,
       durationSec:
         activeDurationSec > 0 ? activeDurationSec : Math.max(0.1, clippedDuration - trimmedLeadSec),
+      primaryRawNotes: rawPrimaryCopy,
+      secondaryRawNotes: rawSecondaryCopy,
+      mono22kSamples: accompBuf.getChannelData(0),
     };
   }
 
@@ -422,7 +457,7 @@ export async function transcribeDecodedAudioToMidi(
   controller.checkpoint();
   onProgress(95);
 
-  const effectiveBpm = options.postProcess.enabled ? res.detectedBpm : 120;
+  const effectiveBpm = res.detectedBpm;
   const shouldSplitBass = options.postProcess.enabled && options.postProcess.splitBassMelody;
   const splitCutoffMidi = options.postProcess.bassSplitMidi ?? 55;
 
@@ -437,52 +472,67 @@ export async function transcribeDecodedAudioToMidi(
     percNotes = buildPercussionMidiNotes(percEvents);
   }
 
-  const singleGroups = Array.of(res.notes, percNotes);
+  const shiftSemi = options.transposeSemitones ?? 0;
+  const shiftedSingleNotes = transposeMidiNotes(res.notes, shiftSemi);
+
+  const singleGroups = Array.of(shiftedSingleNotes, percNotes);
   const trimmedLeadSec = trimLeadingSilenceOffset(singleGroups, options.minNoteDurationMs);
   const activeDurationSec = trimTrailingSilenceAndArtifacts(
     singleGroups,
     options.minNoteDurationMs,
   );
 
-  let midiBytes: Uint8Array;
-  if (shouldSplitBass || percNotes.length > 0) {
-    const tracks: MidiTrackInput[] = [];
+  const { barChords } = detectChordsInBars(shiftedSingleNotes, effectiveBpm, 4);
+  const chordMarkers = barChords.map((c) => ({ timeSec: c.timeSec, symbol: c.symbol }));
 
-    if (shouldSplitBass) {
-      tracks.push({
-        trackName: 'Melody',
-        channel: 0,
-        program: 24,
-        notes: res.notes.filter((n) => n.pitchMidi >= splitCutoffMidi),
-      });
-      tracks.push({
-        trackName: 'Bass',
-        channel: 1,
-        program: 24,
-        notes: res.notes.filter((n) => n.pitchMidi < splitCutoffMidi),
-      });
-    } else {
-      tracks.push({
-        trackName: 'Ukulele / Guitar',
-        channel: 0,
-        program: 24,
-        notes: res.notes,
-      });
-    }
-
-    if (percNotes.length > 0) {
-      tracks.push({ trackName: 'Percussion', channel: 9, program: 0, notes: percNotes });
-    }
-    midiBytes = buildMultiTrackMidiBlob(tracks, effectiveBpm);
+  const tracks: MidiTrackInput[] = [];
+  if (shouldSplitBass) {
+    tracks.push({
+      trackName: 'Melody',
+      channel: 0,
+      program: 24,
+      notes: shiftedSingleNotes.filter((n) => n.pitchMidi >= splitCutoffMidi),
+      chordMarkers,
+    });
+    tracks.push({
+      trackName: 'Bass',
+      channel: 1,
+      program: 24,
+      notes: shiftedSingleNotes.filter((n) => n.pitchMidi < splitCutoffMidi),
+    });
   } else {
-    midiBytes = buildMidiBlobFromNotes(res.notes, effectiveBpm);
+    tracks.push({
+      trackName: 'Ukulele / Guitar',
+      channel: 0,
+      program: 24,
+      notes: shiftedSingleNotes,
+      chordMarkers,
+    });
   }
+
+  if (percNotes.length > 0) {
+    tracks.push({ trackName: 'Percussion', channel: 9, program: 0, notes: percNotes });
+  }
+
+  const rawSingleCopy = await getOrInferRawNotes(
+    decoded,
+    `single_${singleSide}`,
+    singleBuf,
+    options,
+    controller,
+    () => {},
+  );
+
+  const midiBytes = buildMultiTrackMidiBlob(tracks, effectiveBpm);
 
   onProgress(100);
   return {
     midiBytes,
-    notesCount: res.notes.length + percNotes.length,
+    notesCount: shiftedSingleNotes.length + percNotes.length,
     durationSec:
       activeDurationSec > 0 ? activeDurationSec : Math.max(0.1, clippedDuration - trimmedLeadSec),
+    primaryRawNotes: rawSingleCopy,
+    secondaryRawNotes: null,
+    mono22kSamples: singleBuf.getChannelData(0),
   };
 }

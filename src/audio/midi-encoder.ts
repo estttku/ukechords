@@ -6,11 +6,17 @@ export interface DetectedMidiNote {
   pitchBends?: readonly number[];
 }
 
+export interface MidiChordMarker {
+  timeSec: number;
+  symbol: string;
+}
+
 export interface MidiTrackInput {
   trackName: string;
   channel: number;
   program: number;
   notes: readonly DetectedMidiNote[];
+  chordMarkers?: readonly MidiChordMarker[];
 }
 
 /**
@@ -51,14 +57,14 @@ function writeUint16BE(val: number): number[] {
 }
 
 /**
- * Кодирует ASCII-имя MIDI-дорожки в Meta Event 0x03.
+ * Кодирует ASCII-текст в MIDI Meta Event (0x03 = Track Name, 0x06 = Marker для букв аккордов).
  */
-function buildTrackNameMetaEvent(name: string): number[] {
+function buildAsciiMetaPayload(metaType: number, text: string): number[] {
   const asciiBytes: number[] = [];
-  for (let i = 0; i < name.length; i += 1) {
-    asciiBytes.push(name.charCodeAt(i) & 0x7f);
+  for (let i = 0; i < text.length; i += 1) {
+    asciiBytes.push(text.charCodeAt(i) & 0x7f);
   }
-  return Array.of(0x00, 0xff, 0x03, asciiBytes.length, ...asciiBytes);
+  return Array.of(0xff, metaType, asciiBytes.length, ...asciiBytes);
 }
 
 /**
@@ -110,6 +116,22 @@ function buildSingleTrackChunk(
     bytes: Array.of(0xc0 | ch, track.program & 0x7f),
   });
 
+  if (track.chordMarkers) {
+    const emittedChordTicks = new Set<number>();
+    for (const marker of track.chordMarkers) {
+      const markerTick = Math.max(0, Math.round((marker.timeSec / secondsPerBeat) * ticksPerBeat));
+      if (emittedChordTicks.has(markerTick)) continue;
+      emittedChordTicks.add(markerTick);
+
+      // 0x01 (Text Event) записывает чистое название аккорда один раз на дорожке инструмента
+      events.push({
+        tick: markerTick,
+        priority: 0,
+        bytes: buildAsciiMetaPayload(0x01, marker.symbol),
+      });
+    }
+  }
+
   for (const note of track.notes) {
     const clampedPitch = Math.max(0, Math.min(127, Math.round(note.pitchMidi)));
     const velocity = Math.max(20, Math.min(127, Math.round(note.amplitude * 127)));
@@ -134,7 +156,7 @@ function buildSingleTrackChunk(
 
   events.sort((a, b) => (a.tick !== b.tick ? a.tick - b.tick : a.priority - b.priority));
 
-  const trackBytes: number[] = Array.of(...buildTrackNameMetaEvent(track.trackName));
+  const trackBytes: number[] = Array.of(0x00, ...buildAsciiMetaPayload(0x03, track.trackName));
   let lastTick = 0;
 
   for (const ev of events) {
@@ -148,7 +170,7 @@ function buildSingleTrackChunk(
 }
 
 /**
- * Генерирует многодорожечный Standard MIDI File (SMF Format 1) из набора дорожек.
+ * Генерирует чистый Standard MIDI File (.mid) без лишних дорожек с точным темпом и одиночными подписями аккордов.
  */
 export function buildMultiTrackMidiBlob(tracks: readonly MidiTrackInput[], bpm = 120): Uint8Array {
   const ticksPerBeat = 480;

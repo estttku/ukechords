@@ -389,7 +389,7 @@ export const enDictionary: Record<TranslationKey, string> = {
   ai_pp_add_percussion: 'Add Percussion Track',
   ai_pp_desc_add_percussion:
     'Detects body taps and muted string chucks, adding a dedicated GM Percussion track (MIDI Channel 10).',
-  ai_start_btn: 'Run MIDI Generation',
+  ai_start_btn: 'Recognize Notes',
   ai_processing: 'Transcribing notes...',
   ai_download_midi: 'Download Result (.mid)',
   ai_history_title: 'Previous Generation Results',
@@ -400,6 +400,25 @@ export const enDictionary: Record<TranslationKey, string> = {
   ai_all_deleted: 'All results cleared.',
   ai_already_generated_hint: 'Generation for this file and current settings is already completed',
   ai_pp_tip_footer:
-    'Tip: enabling "Quantize to 1/16 Grid", "Split into 2 Tracks", or "Snap Notes to Musical Key" may produce a more cluttered score.',
+    'Enabling "Quantize to 1/16 Grid", "Split into 2 Tracks", or "Snap Notes to Musical Key" may produce a more cluttered or distorted result.',
   ai_reset_settings: 'Reset Settings',
+  ai_preview_score_title: 'Score Preview',
+  ai_preview_bars_range: 'Bars',
+  ai_preview_play_synth: 'Preview Selection',
+  ai_preview_stop_synth: 'Stop',
+  ai_auto_transpose_btn: 'Auto-Transpose',
+  ai_manual_transpose_label: 'Transpose',
+  ai_detected_chords_label: 'Detected chords',
+  ai_no_chords_detected: 'no chords detected',
+  ai_preview_rendering: 'Rendering score preview...',
+  ai_preview_placeholder: 'Run note recognition to build the score preview',
+  ai_neural_already_done_hint:
+    'Neural network inference is already completed for this segment. Adjust post-processing or download the updated MIDI directly.',
+  ai_scroll_to_pp_link: 'Configure post-processing',
+  ai_preview_fast_hint:
+    'You can tweak post-processing settings and immediately see (and hear) the result in the preview. This works very fast because it does not require re-rendering by the neural network. When you are happy with the result, click "Download Result (.mid)" to export the notes with your post-processing applied.',
+  ai_pp_detect_tempo: 'Detect Track Tempo (BPM)',
+  ai_pp_desc_detect_tempo:
+    'Automatically estimates song tempo from note onset intervals (or uses a manually entered BPM). When disabled, standard 120 BPM is used.',
+  ai_select_file_first_hint: 'Please select an audio or video file first',
 };

@@ -3,6 +3,22 @@ import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
 class UkuleleAudioSynth {
   private context: AudioContext | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
+  private activeSources = new Set<AudioBufferSourceNode>();
+
+  /**
+   * Мгновенно останавливает все запланированные и звучащие ноты синтезатора.
+   */
+  public stopAllScheduled(): void {
+    for (const src of this.activeSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Игнорируем уже завершённые источники
+      }
+    }
+    this.activeSources.clear();
+  }
 
   /**
    * Лениво инициализирует и разблокирует AudioContext при первом взаимодействии пользователя.
@@ -91,6 +107,11 @@ class UkuleleAudioSynth {
     source.connect(bodyFilter);
     bodyFilter.connect(gainNode);
     gainNode.connect(ctx.destination);
+
+    this.activeSources.add(source);
+    source.onended = () => {
+      this.activeSources.delete(source);
+    };
 
     source.start(startTime);
   }

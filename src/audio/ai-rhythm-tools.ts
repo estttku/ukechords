@@ -65,20 +65,9 @@ function snapTimeWithTripletSupport(
 ): { targetSec: number; unitStepSec: number } {
   const eighthSec = beatSec / 2;
   const sixteenthSec = beatSec / 4;
-  const tripletEighthSec = beatSec / 3;
 
   const binaryStep = isFastPassage ? sixteenthSec : eighthSec;
   const binarySnap = Math.round(timeSec / binaryStep) * binaryStep;
-  const binaryErr = Math.abs(timeSec - binarySnap);
-
-  const tripletSnap = Math.round(timeSec / tripletEighthSec) * tripletEighthSec;
-  const tripletErr = Math.abs(timeSec - tripletSnap);
-
-  // Выбираем триольную сетку, только если она попадает в атаку заметно точнее двоичной
-  if (tripletErr < binaryErr * 0.55 && tripletErr < tripletEighthSec * 0.28) {
-    return { targetSec: tripletSnap, unitStepSec: tripletEighthSec };
-  }
-
   return { targetSec: binarySnap, unitStepSec: binaryStep };
 }
 
@@ -131,15 +120,17 @@ export function quantizeNotesToSmartGrid(
       isFastPassage,
     );
 
-    const blendedStart = firstNote.startTimeSec + (targetSec - firstNote.startTimeSec) * strength;
+    const effectiveStartStrength = strength >= 0.8 ? 1 : strength;
+    const blendedStart =
+      firstNote.startTimeSec + (targetSec - firstNote.startTimeSec) * effectiveStartStrength;
     const safeStart = Math.max(0, Number(blendedStart.toFixed(4)));
 
     for (const note of cluster) {
       const rawDurSteps = Math.max(1, Math.round(note.durationSec / unitStepSec));
-      const targetDur = Math.min(beatSec * 4, rawDurSteps * unitStepSec);
+      const targetDur = Math.min(beatSec * 2, rawDurSteps * unitStepSec);
       const blendedDur = note.durationSec + (targetDur - note.durationSec) * strength;
       note.startTimeSec = safeStart;
-      note.durationSec = Math.max(0.05, Number(blendedDur.toFixed(4)));
+      note.durationSec = Math.max(0.06, Number(blendedDur.toFixed(4)));
     }
   }
 
@@ -161,11 +152,12 @@ export function quantizeNotesToSmartGrid(
     }
   }
 
-  // Гарантируем, что самая первая нота после квантования остаётся на 0.0000 с
+  // Гарантируем, что самая первая нота после квантования остаётся строго на 0.0000 с без затактовых пауз
   const firstStart = sorted.at(0)?.startTimeSec ?? 0;
   if (firstStart > 0) {
     for (const n of sorted) {
-      n.startTimeSec = Math.max(0, Number((n.startTimeSec - firstStart).toFixed(4)));
+      const shifted = Math.max(0, Number((n.startTimeSec - firstStart).toFixed(4)));
+      n.startTimeSec = shifted < 0.03 ? 0 : shifted;
     }
   }
 

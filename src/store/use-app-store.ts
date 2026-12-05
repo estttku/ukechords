@@ -36,6 +36,8 @@ export interface AppState {
   viewerMetronomeVisual: boolean;
   dismissedOfflineHint: boolean;
   dismissedPwaHint: boolean;
+  dismissedAiPpTip: boolean;
+  dismissedAiPreviewHint: boolean;
   customStrums: CustomStrumPatternItem[];
   customPicks: CustomPickPatternItem[];
   progressionInput: string;
@@ -62,6 +64,8 @@ export interface AppState {
   setViewerMetronomeVisual: (val: boolean) => void;
   dismissOfflineHint: () => void;
   dismissPwaHint: () => void;
+  dismissAiPpTip: () => void;
+  dismissAiPreviewHint: () => void;
   addCustomStrum: (item: CustomStrumPatternItem) => void;
   removeCustomStrum: (id: string) => void;
   addCustomPick: (item: CustomPickPatternItem) => void;
@@ -139,6 +143,8 @@ export const useAppStore = create<AppState>()(
       viewerMetronomeVisual: true,
       dismissedOfflineHint: false,
       dismissedPwaHint: false,
+      dismissedAiPpTip: false,
+      dismissedAiPreviewHint: false,
       customStrums: [],
       customPicks: [],
       progressionInput: 'F A# C7 Dm',
@@ -190,6 +196,8 @@ export const useAppStore = create<AppState>()(
       setViewerMetronomeVisual: (viewerMetronomeVisual) => set({ viewerMetronomeVisual }),
       dismissOfflineHint: () => set({ dismissedOfflineHint: true }),
       dismissPwaHint: () => set({ dismissedPwaHint: true }),
+      dismissAiPpTip: () => set({ dismissedAiPpTip: true }),
+      dismissAiPreviewHint: () => set({ dismissedAiPreviewHint: true }),
       addCustomStrum: (item) =>
         set((state) => ({
           customStrums: Array.of(item, ...state.customStrums.filter((s) => s.name !== item.name)),

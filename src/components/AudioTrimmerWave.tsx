@@ -15,10 +15,12 @@ interface AudioTrimmerWaveProps {
   audioBuffer: AudioBuffer;
   startSec: number;
   endSec: number;
+  highlightRangeSec?: { startSec: number; endSec: number } | null;
   removeCenterVocal?: boolean;
   vocalCancelDepth?: number;
   disabled?: boolean;
   onChangeRange: (nextStartSec: number, nextEndSec: number) => void;
+  onCommitRange?: (nextStartSec: number, nextEndSec: number) => void;
 }
 
 /**
@@ -41,10 +43,12 @@ export function AudioTrimmerWave({
   audioBuffer,
   startSec,
   endSec,
+  highlightRangeSec = null,
   removeCenterVocal = false,
   vocalCancelDepth = 1.0,
   disabled = false,
   onChangeRange,
+  onCommitRange,
 }: AudioTrimmerWaveProps): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const { t } = createTranslator(locale);
@@ -128,6 +132,7 @@ export function AudioTrimmerWave({
     const clamped = Number(Math.max(0, Math.min(parsed, Math.max(0, endSec - 0.5))).toFixed(1));
     setStartText(clamped.toFixed(1));
     onChangeRange(clamped, endSec);
+    onCommitRange?.(clamped, endSec);
   };
 
   const commitEndInput = (): void => {
@@ -141,6 +146,7 @@ export function AudioTrimmerWave({
     );
     setEndText(clamped.toFixed(1));
     onChangeRange(startSec, clamped);
+    onCommitRange?.(startSec, clamped);
   };
 
   const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>, commitFn: () => void): void => {
@@ -224,6 +230,12 @@ export function AudioTrimmerWave({
 
   const startPct = (startSec / duration) * 100;
   const endPct = (endSec / duration) * 100;
+  const hlStartPct = highlightRangeSec
+    ? Math.max(startPct, Math.min(endPct, (highlightRangeSec.startSec / duration) * 100))
+    : null;
+  const hlEndPct = highlightRangeSec
+    ? Math.max(startPct, Math.min(endPct, (highlightRangeSec.endSec / duration) * 100))
+    : null;
   const playheadPct = playheadSec !== null ? (playheadSec / duration) * 100 : null;
   const isTrimmed = startSec > 0.05 || endSec < duration - 0.05;
 
@@ -280,7 +292,9 @@ export function AudioTrimmerWave({
             type="button"
             onClick={() => {
               stopPreview();
-              onChangeRange(0, Number(duration.toFixed(1)));
+              const fullEnd = Number(duration.toFixed(1));
+              onChangeRange(0, fullEnd);
+              onCommitRange?.(0, fullEnd);
             }}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border-subtle bg-bg-primary text-fg-muted hover:text-accent-cyan cursor-pointer"
           >
@@ -294,7 +308,10 @@ export function AudioTrimmerWave({
         ref={containerRef}
         onPointerMove={handlePointerMove}
         onPointerUp={() => {
-          dragModeRef.current = null;
+          if (dragModeRef.current !== null) {
+            dragModeRef.current = null;
+            onCommitRange?.(startSec, endSec);
+          }
         }}
         onPointerCancel={() => {
           dragModeRef.current = null;
@@ -305,13 +322,22 @@ export function AudioTrimmerWave({
           {peaks.map((amp, idx) => {
             const barPct = ((idx + 0.5) / peaks.length) * 100;
             const inRange = barPct >= startPct && barPct <= endPct;
+            const inPreviewWindow =
+              inRange &&
+              hlStartPct !== null &&
+              hlEndPct !== null &&
+              barPct >= hlStartPct &&
+              barPct <= hlEndPct;
+
+            let barColor = 'bg-fg-muted/25';
+            if (inPreviewWindow) barColor = 'bg-accent-purple';
+            else if (inRange) barColor = 'bg-accent-cyan';
+
             return (
               <div
                 key={`wave-bar-${idx}`}
                 style={{ height: `${Math.round(amp * 86)}%` }}
-                className={`flex-1 rounded-full transition-colors ${
-                  inRange ? 'bg-accent-cyan' : 'bg-fg-muted/25'
-                }`}
+                className={`flex-1 rounded-full transition-colors ${barColor}`}
               />
             );
           })}
