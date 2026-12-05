@@ -215,16 +215,42 @@ async function renderTrimmedChannel22k(
   return await offlineCtx.startRendering();
 }
 
+interface CachedNeuralOutput {
+  cacheKey: string;
+  rawNotes: DetectedMidiNote[];
+}
+
+const neuralCacheByChannel = new Map<string, CachedNeuralOutput>();
+let lastCachedBufferRef: AudioBuffer | null = null;
+
 /**
- * Запускает инференс в фоновом Web Worker и применяет постобработку.
+ * Возвращает сырые ноты нейросети из кэша или запускает фоновый Web Worker при изменении входных параметров.
  */
-async function inferNotesFromBuffer(
+async function getOrInferRawNotes(
+  sourceBufferRef: AudioBuffer,
+  channelTag: string,
   audioBuffer22k: AudioBuffer,
   options: TranscriptionOptions,
   controller: AiTranscriptionController,
   onSubProgress: (pct: number) => void,
-): Promise<{ notes: DetectedMidiNote[]; detectedBpm: number }> {
-  controller.checkpoint();
+): Promise<DetectedMidiNote[]> {
+  if (lastCachedBufferRef !== sourceBufferRef) {
+    neuralCacheByChannel.clear();
+    lastCachedBufferRef = sourceBufferRef;
+  }
+
+  const startSec = options.startSec ?? 0;
+  const endSec = options.endSec ?? sourceBufferRef.duration;
+  const vcTag = options.removeCenterVocal
+    ? `vc_${(options.vocalCancelDepth ?? 1).toFixed(2)}`
+    : 'vc_off';
+  const cacheKey = `${channelTag}|${startSec.toFixed(1)}-${endSec.toFixed(1)}|${vcTag}|${options.instrumentPreset}|${options.onsetThreshold}|${options.frameThreshold}|${options.minNoteDurationMs}`;
+
+  const hit = neuralCacheByChannel.get(cacheKey);
+  if (hit) {
+    onSubProgress(1);
+    return hit.rawNotes.map((n) => ({ ...n }));
+  }
 
   const workerRawNotes = await aiWorkerClient.inferInWorker(
     {
@@ -243,8 +269,37 @@ async function inferNotesFromBuffer(
     throw new Error('Web Worker is unavailable in this browser');
   }
 
+  neuralCacheByChannel.set(cacheKey, {
+    cacheKey,
+    rawNotes: workerRawNotes.map((n) => ({ ...n })),
+  });
+  return workerRawNotes;
+}
+
+/**
+ * Запускает инференс (или берёт из кэша) и применяет актуальные настройки постобработки.
+ */
+async function inferNotesFromBuffer(
+  sourceBufferRef: AudioBuffer,
+  channelTag: string,
+  audioBuffer22k: AudioBuffer,
+  options: TranscriptionOptions,
+  controller: AiTranscriptionController,
+  onSubProgress: (pct: number) => void,
+): Promise<{ notes: DetectedMidiNote[]; detectedBpm: number }> {
   controller.checkpoint();
-  return applyAiPostProcessing(workerRawNotes, options.instrumentPreset, options.postProcess);
+
+  const rawNotes = await getOrInferRawNotes(
+    sourceBufferRef,
+    channelTag,
+    audioBuffer22k,
+    options,
+    controller,
+    onSubProgress,
+  );
+
+  controller.checkpoint();
+  return applyAiPostProcessing(rawNotes, options.instrumentPreset, options.postProcess);
 }
 
 /**
@@ -278,12 +333,22 @@ export async function transcribeDecodedAudioToMidi(
     const accompBuf = await renderTrimmedChannel22k(decoded, accompSide, startSec, endSec);
     onProgress(16);
 
-    const melodyRes = await inferNotesFromBuffer(melodyBuf, options, controller, (p) =>
-      onProgress(16 + Math.round(p * 38)),
+    const melodyRes = await inferNotesFromBuffer(
+      decoded,
+      `dual_${melodySide}`,
+      melodyBuf,
+      options,
+      controller,
+      (p) => onProgress(16 + Math.round(p * 38)),
     );
 
-    const accompRes = await inferNotesFromBuffer(accompBuf, options, controller, (p) =>
-      onProgress(54 + Math.round(p * 38)),
+    const accompRes = await inferNotesFromBuffer(
+      decoded,
+      `dual_${accompSide}`,
+      accompBuf,
+      options,
+      controller,
+      (p) => onProgress(54 + Math.round(p * 38)),
     );
 
     controller.checkpoint();
@@ -345,8 +410,13 @@ export async function transcribeDecodedAudioToMidi(
   );
   onProgress(15);
 
-  const res = await inferNotesFromBuffer(singleBuf, options, controller, (p) =>
-    onProgress(15 + Math.round(p * 77)),
+  const res = await inferNotesFromBuffer(
+    decoded,
+    `single_${singleSide}`,
+    singleBuf,
+    options,
+    controller,
+    (p) => onProgress(15 + Math.round(p * 77)),
   );
 
   controller.checkpoint();

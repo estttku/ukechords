@@ -67,17 +67,19 @@ function buildConfigSignature(
   const ppFlags = pp.enabled
     ? Array.of<boolean | string>(
         pp.noiseFilter,
-        pp.mergeLegato,
+        pp.mergeLegato ? `leg${pp.legatoGapMs}` : 'noleg',
         pp.debounceRetrigger,
         pp.suppressSemitones,
         pp.suppressHarmonics,
         pp.suppressPercussion,
         pp.graceNoteCleaner,
         pp.chordChangeDamper,
-        pp.alignStrums,
+        pp.alignStrums ? `aln${pp.strumAlignMs}` : 'noaln',
         pp.limitPolyphony,
         pp.normalizeVelocity,
-        pp.quantizeGrid,
+        pp.quantizeGrid
+          ? `q${pp.quantizeStrength}_${pp.quantizeBpm === null ? 'auto' : pp.quantizeBpm}`
+          : 'noq',
         pp.splitBassMelody ? `bass${pp.bassSplitMidi}` : 'nobass',
         pp.addPercussionTrack,
         pp.keySnapEnabled ? pp.targetKey : 'nokey',
@@ -172,7 +174,15 @@ export function AiTranscriptionPanel(): ReactNode {
   }, [aiGenerations, currentSignature]);
 
   const togglePostProcessKey = (
-    key: Exclude<keyof PostProcessSettings, 'targetKey' | 'bassSplitMidi'>,
+    key: Exclude<
+      keyof PostProcessSettings,
+      | 'targetKey'
+      | 'bassSplitMidi'
+      | 'legatoGapMs'
+      | 'strumAlignMs'
+      | 'quantizeStrength'
+      | 'quantizeBpm'
+    >,
   ): void => {
     setPostProcess((prev) => {
       const nextVal = !prev[key];
@@ -259,6 +269,12 @@ export function AiTranscriptionPanel(): ReactNode {
       parts.push(`${t('ai_pp_master')}: OFF`);
     } else {
       const activeFeatures: string[] = [];
+      if (postProcess.mergeLegato) {
+        activeFeatures.push(`${t('ai_pp_legato')} (${postProcess.legatoGapMs} ms)`);
+      }
+      if (postProcess.alignStrums) {
+        activeFeatures.push(`${t('ai_pp_strum_align')} (${postProcess.strumAlignMs} ms)`);
+      }
       if (postProcess.splitBassMelody) {
         activeFeatures.push(
           `${t('ai_pp_split_bass')} (${Note.fromMidiSharps(postProcess.bassSplitMidi)})`,
@@ -268,7 +284,11 @@ export function AiTranscriptionPanel(): ReactNode {
         activeFeatures.push(t('ai_pp_add_percussion'));
       }
       if (postProcess.quantizeGrid) {
-        activeFeatures.push(t('ai_pp_quantize'));
+        const bpmTag =
+          postProcess.quantizeBpm === null
+            ? t('ai_quantize_bpm_auto')
+            : `${postProcess.quantizeBpm} BPM`;
+        activeFeatures.push(`${t('ai_pp_quantize')} (${postProcess.quantizeStrength}%, ${bpmTag})`);
       }
       if (postProcess.keySnapEnabled) {
         activeFeatures.push(`${t('ai_pp_key_snap')} (${postProcess.targetKey})`);
@@ -344,17 +364,35 @@ export function AiTranscriptionPanel(): ReactNode {
     }
   };
 
-  type BoolPpKey = Exclude<keyof PostProcessSettings, 'enabled' | 'targetKey' | 'bassSplitMidi'>;
+  type BoolPpKey = Exclude<
+    keyof PostProcessSettings,
+    | 'enabled'
+    | 'targetKey'
+    | 'bassSplitMidi'
+    | 'legatoGapMs'
+    | 'strumAlignMs'
+    | 'quantizeStrength'
+    | 'quantizeBpm'
+  >;
+
   const subCheckboxes: Array<{ key: BoolPpKey; label: string; tip: string }> = Array.of(
     { key: 'noiseFilter', label: t('ai_pp_noise'), tip: t('ai_pp_desc_noise') },
-    { key: 'mergeLegato', label: t('ai_pp_legato'), tip: t('ai_pp_desc_legato') },
+    {
+      key: 'mergeLegato',
+      label: t('ai_pp_legato'),
+      tip: t('ai_pp_desc_legato').replace('75', String(postProcess.legatoGapMs)),
+    },
     { key: 'debounceRetrigger', label: t('ai_pp_debounce'), tip: t('ai_pp_desc_debounce') },
     { key: 'suppressSemitones', label: t('ai_pp_semitones'), tip: t('ai_pp_desc_semitones') },
     { key: 'suppressHarmonics', label: t('ai_pp_harmonics'), tip: t('ai_pp_desc_harmonics') },
     { key: 'suppressPercussion', label: t('ai_pp_percussion'), tip: t('ai_pp_desc_percussion') },
     { key: 'graceNoteCleaner', label: t('ai_pp_grace_notes'), tip: t('ai_pp_desc_grace_notes') },
     { key: 'chordChangeDamper', label: t('ai_pp_chord_damper'), tip: t('ai_pp_desc_chord_damper') },
-    { key: 'alignStrums', label: t('ai_pp_strum_align'), tip: t('ai_pp_desc_strum_align') },
+    {
+      key: 'alignStrums',
+      label: t('ai_pp_strum_align'),
+      tip: t('ai_pp_desc_strum_align').replace('35', String(postProcess.strumAlignMs)),
+    },
     { key: 'limitPolyphony', label: t('ai_pp_polyphony'), tip: t('ai_pp_desc_polyphony') },
     { key: 'normalizeVelocity', label: t('ai_pp_velocity'), tip: t('ai_pp_desc_velocity') },
     { key: 'quantizeGrid', label: t('ai_pp_quantize'), tip: t('ai_pp_desc_quantize') },
@@ -541,101 +579,237 @@ export function AiTranscriptionPanel(): ReactNode {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-1 items-start">
-            {subCheckboxes.map((cb) => {
-              const words = cb.label.split(' ');
-              const lastWord = words.pop() ?? '';
-              const prefixText = words.join(' ');
-              const isItemDisabled =
-                !postProcess.enabled ||
-                isTranscribing ||
-                (cb.key === 'suppressPercussion' && postProcess.addPercussionTrack);
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pl-1 items-start">
+            {[
+              subCheckboxes.filter((_, i) => i % 2 === 0),
+              subCheckboxes.filter((_, i) => i % 2 === 1),
+            ].map((colItems, colIdx) => (
+              <div key={`pp-col-${colIdx}`} className="space-y-2">
+                {colItems.map((cb) => {
+                  const words = cb.label.split(' ');
+                  const lastWord = words.pop() ?? '';
+                  const prefixText = words.join(' ');
+                  const isItemDisabled =
+                    !postProcess.enabled ||
+                    isTranscribing ||
+                    (cb.key === 'suppressPercussion' && postProcess.addPercussionTrack);
 
-              return (
-                <div key={cb.key} className="space-y-1.5">
-                  <div className="flex items-start gap-2">
-                    <input
-                      id={`pp-${cb.key}`}
-                      type="checkbox"
-                      checked={postProcess[cb.key]}
-                      disabled={isItemDisabled}
-                      onChange={() => togglePostProcessKey(cb.key)}
-                      className="mt-0.5 accent-accent-cyan cursor-pointer disabled:cursor-not-allowed shrink-0"
-                    />
-                    <label
-                      htmlFor={`pp-${cb.key}`}
-                      className={`leading-snug ${
-                        !isItemDisabled
-                          ? 'text-fg-secondary cursor-pointer'
-                          : 'text-fg-muted opacity-45 cursor-not-allowed'
-                      }`}
-                    >
-                      {prefixText ? `${prefixText} ` : ''}
-                      <span className="whitespace-nowrap inline-flex items-center gap-1">
-                        <span>{lastWord}</span>
-                        <span
-                          data-tip={cb.tip}
-                          onClick={(e) => e.preventDefault()}
-                          className="cursor-help inline-flex text-fg-muted hover:text-accent-cyan"
-                        >
-                          <HelpCircle className="w-3.5 h-3.5" />
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-
-                  {cb.key === 'splitBassMelody' &&
-                    postProcess.enabled &&
-                    postProcess.splitBassMelody && (
-                      <div className="pl-5 pr-2 space-y-1">
-                        <div className="flex justify-between text-[11px] text-fg-muted">
-                          <span>{t('ai_bass_split_label')}:</span>
-                          <strong className="text-accent-orange">
-                            {Note.fromMidiSharps(postProcess.bassSplitMidi)} (MIDI{' '}
-                            {postProcess.bassSplitMidi})
-                          </strong>
-                        </div>
+                  return (
+                    <div key={cb.key} className="space-y-1.5">
+                      <div className="flex items-start gap-2">
                         <input
-                          type="range"
-                          disabled={isTranscribing}
-                          min={40}
-                          max={67}
-                          step={1}
-                          value={postProcess.bassSplitMidi}
-                          onChange={(e) =>
-                            setPostProcess((prev) => ({
-                              ...prev,
-                              bassSplitMidi: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full accent-accent-orange cursor-pointer"
+                          id={`pp-${cb.key}`}
+                          type="checkbox"
+                          checked={postProcess[cb.key]}
+                          disabled={isItemDisabled}
+                          onChange={() => togglePostProcessKey(cb.key)}
+                          className="mt-0.5 accent-accent-cyan cursor-pointer disabled:cursor-not-allowed shrink-0"
                         />
-                      </div>
-                    )}
-
-                  {cb.key === 'keySnapEnabled' &&
-                    postProcess.enabled &&
-                    postProcess.keySnapEnabled && (
-                      <div className="pl-5">
-                        <select
-                          disabled={isTranscribing}
-                          value={postProcess.targetKey}
-                          onChange={(e) =>
-                            setPostProcess((prev) => ({ ...prev, targetKey: e.target.value }))
-                          }
-                          className="w-full max-w-[180px] px-2 py-1 rounded border border-border-subtle bg-bg-secondary text-accent-green font-bold outline-none cursor-pointer"
+                        <label
+                          htmlFor={`pp-${cb.key}`}
+                          className={`leading-snug ${
+                            !isItemDisabled
+                              ? 'text-fg-secondary cursor-pointer'
+                              : 'text-fg-muted opacity-45 cursor-not-allowed'
+                          }`}
                         >
-                          {KEY_OPTIONS.map((k) => (
-                            <option key={k} value={k}>
-                              {k}
-                            </option>
-                          ))}
-                        </select>
+                          {prefixText ? `${prefixText} ` : ''}
+                          <span className="whitespace-nowrap inline-flex items-center gap-1">
+                            <span>{lastWord}</span>
+                            <span
+                              data-tip={cb.tip}
+                              onClick={(e) => e.preventDefault()}
+                              className="cursor-help inline-flex text-fg-muted hover:text-accent-cyan"
+                            >
+                              <HelpCircle className="w-3.5 h-3.5" />
+                            </span>
+                          </span>
+                        </label>
                       </div>
-                    )}
-                </div>
-              );
-            })}
+
+                      {cb.key === 'mergeLegato' &&
+                        postProcess.enabled &&
+                        postProcess.mergeLegato && (
+                          <div className="pl-5 space-y-1 max-w-[185px]">
+                            <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
+                              <span className="truncate">{t('ai_legato_gap_label')}:</span>
+                              <strong className="text-accent-cyan shrink-0">
+                                {postProcess.legatoGapMs} ms
+                              </strong>
+                            </div>
+                            <input
+                              type="range"
+                              disabled={isTranscribing}
+                              min={20}
+                              max={200}
+                              step={5}
+                              value={postProcess.legatoGapMs}
+                              onChange={(e) =>
+                                setPostProcess((prev) => ({
+                                  ...prev,
+                                  legatoGapMs: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-accent-cyan cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                      {cb.key === 'alignStrums' &&
+                        postProcess.enabled &&
+                        postProcess.alignStrums && (
+                          <div className="pl-5 space-y-1 max-w-[185px]">
+                            <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
+                              <span className="truncate">{t('ai_strum_align_label')}:</span>
+                              <strong className="text-accent-purple shrink-0">
+                                {postProcess.strumAlignMs} ms
+                              </strong>
+                            </div>
+                            <input
+                              type="range"
+                              disabled={isTranscribing}
+                              min={10}
+                              max={100}
+                              step={5}
+                              value={postProcess.strumAlignMs}
+                              onChange={(e) =>
+                                setPostProcess((prev) => ({
+                                  ...prev,
+                                  strumAlignMs: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-accent-purple cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                      {cb.key === 'quantizeGrid' &&
+                        postProcess.enabled &&
+                        postProcess.quantizeGrid && (
+                          <div className="pl-5 space-y-2 max-w-[195px]">
+                            <div className="space-y-1">
+                              <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
+                                <span className="truncate">{t('ai_quantize_strength_label')}:</span>
+                                <strong className="text-accent-green shrink-0">
+                                  {postProcess.quantizeStrength}%
+                                </strong>
+                              </div>
+                              <input
+                                type="range"
+                                disabled={isTranscribing}
+                                min={10}
+                                max={100}
+                                step={5}
+                                value={postProcess.quantizeStrength}
+                                onChange={(e) =>
+                                  setPostProcess((prev) => ({
+                                    ...prev,
+                                    quantizeStrength: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full accent-accent-green cursor-pointer"
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                              <button
+                                type="button"
+                                disabled={isTranscribing}
+                                onClick={() =>
+                                  setPostProcess((prev) => ({
+                                    ...prev,
+                                    quantizeBpm: prev.quantizeBpm === null ? 120 : null,
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded border cursor-pointer ${
+                                  postProcess.quantizeBpm === null
+                                    ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                                    : 'border-border-subtle bg-bg-secondary text-fg-muted hover:text-fg-primary'
+                                }`}
+                              >
+                                {postProcess.quantizeBpm === null
+                                  ? t('ai_quantize_bpm_auto')
+                                  : t('ai_quantize_bpm_manual')}
+                              </button>
+
+                              {postProcess.quantizeBpm !== null && (
+                                <input
+                                  type="number"
+                                  disabled={isTranscribing}
+                                  min={40}
+                                  max={240}
+                                  value={postProcess.quantizeBpm}
+                                  onChange={(e) => {
+                                    const val = Math.max(
+                                      40,
+                                      Math.min(240, Number(e.target.value) || 120),
+                                    );
+                                    setPostProcess((prev) => ({
+                                      ...prev,
+                                      quantizeBpm: val,
+                                    }));
+                                  }}
+                                  className="w-14 px-1.5 py-0.5 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange"
+                                />
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                      {cb.key === 'splitBassMelody' &&
+                        postProcess.enabled &&
+                        postProcess.splitBassMelody && (
+                          <div className="pl-5 space-y-1 max-w-[185px]">
+                            <div className="flex justify-between gap-2 text-[11px] text-fg-muted">
+                              <span className="truncate">{t('ai_bass_split_label')}:</span>
+                              <strong className="text-accent-orange shrink-0">
+                                {Note.fromMidiSharps(postProcess.bassSplitMidi)} (
+                                {postProcess.bassSplitMidi})
+                              </strong>
+                            </div>
+                            <input
+                              type="range"
+                              disabled={isTranscribing}
+                              min={40}
+                              max={67}
+                              step={1}
+                              value={postProcess.bassSplitMidi}
+                              onChange={(e) =>
+                                setPostProcess((prev) => ({
+                                  ...prev,
+                                  bassSplitMidi: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-accent-orange cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                      {cb.key === 'keySnapEnabled' &&
+                        postProcess.enabled &&
+                        postProcess.keySnapEnabled && (
+                          <div className="pl-5">
+                            <select
+                              disabled={isTranscribing}
+                              value={postProcess.targetKey}
+                              onChange={(e) =>
+                                setPostProcess((prev) => ({ ...prev, targetKey: e.target.value }))
+                              }
+                              className="w-full max-w-[180px] px-2 py-1 rounded border border-border-subtle bg-bg-secondary text-accent-green font-bold outline-none cursor-pointer"
+                            >
+                              {KEY_OPTIONS.map((k) => (
+                                <option key={k} value={k}>
+                                  {k}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
           <div className="flex justify-end pt-1">

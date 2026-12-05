@@ -379,6 +379,11 @@ export const ruDictionary = {
   ai_cancel_btn: 'Остановить',
   ai_cancelled_status: 'Генерация остановлена',
   ai_bass_split_label: 'Граница разделения Бас / Мелодия',
+  ai_legato_gap_label: 'Макс. пауза склейки',
+  ai_strum_align_label: 'Окно выравнивания боя',
+  ai_quantize_strength_label: 'Сила привязки',
+  ai_quantize_bpm_auto: 'Авто BPM',
+  ai_quantize_bpm_manual: 'Ручной BPM',
   ai_pp_add_percussion: 'Добавить дорожку перкуссии',
   ai_pp_desc_add_percussion:
     'Распознаёт удары по деке (tap) и глухие щелчки по струнам (chuck), добавляя отдельную ударную дорожку (MIDI канал 10).',

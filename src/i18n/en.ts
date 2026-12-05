@@ -381,6 +381,11 @@ export const enDictionary: Record<TranslationKey, string> = {
   ai_cancel_btn: 'Stop',
   ai_cancelled_status: 'Transcription stopped',
   ai_bass_split_label: 'Bass / Melody Split Point',
+  ai_legato_gap_label: 'Max Merge Gap',
+  ai_strum_align_label: 'Strum Align Window',
+  ai_quantize_strength_label: 'Snap Strength',
+  ai_quantize_bpm_auto: 'Auto BPM',
+  ai_quantize_bpm_manual: 'Manual BPM',
   ai_pp_add_percussion: 'Add Percussion Track',
   ai_pp_desc_add_percussion:
     'Detects body taps and muted string chucks, adding a dedicated GM Percussion track (MIDI Channel 10).',

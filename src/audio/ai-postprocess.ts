@@ -9,6 +9,7 @@ export interface PostProcessSettings {
   enabled: boolean;
   noiseFilter: boolean;
   mergeLegato: boolean;
+  legatoGapMs: number;
   debounceRetrigger: boolean;
   suppressSemitones: boolean;
   suppressHarmonics: boolean;
@@ -16,9 +17,12 @@ export interface PostProcessSettings {
   graceNoteCleaner: boolean;
   chordChangeDamper: boolean;
   alignStrums: boolean;
+  strumAlignMs: number;
   limitPolyphony: boolean;
   normalizeVelocity: boolean;
   quantizeGrid: boolean;
+  quantizeStrength: number;
+  quantizeBpm: number | null;
   splitBassMelody: boolean;
   bassSplitMidi: number;
   addPercussionTrack: boolean;
@@ -30,6 +34,7 @@ export const DEFAULT_POST_PROCESS_SETTINGS: PostProcessSettings = {
   enabled: true,
   noiseFilter: true,
   mergeLegato: true,
+  legatoGapMs: 75,
   debounceRetrigger: true,
   suppressSemitones: true,
   suppressHarmonics: true,
@@ -37,9 +42,12 @@ export const DEFAULT_POST_PROCESS_SETTINGS: PostProcessSettings = {
   graceNoteCleaner: true,
   chordChangeDamper: true,
   alignStrums: true,
+  strumAlignMs: 35,
   limitPolyphony: true,
   normalizeVelocity: true,
   quantizeGrid: false,
+  quantizeStrength: 85,
+  quantizeBpm: null,
   splitBassMelody: false,
   bassSplitMidi: 55,
   addPercussionTrack: false,
@@ -51,7 +59,11 @@ function filterQuietNoise(notes: readonly DetectedMidiNote[]): DetectedMidiNote[
   return notes.filter((n) => n.amplitude >= 0.24);
 }
 
-function mergeBrokenLegatoNotes(notes: readonly DetectedMidiNote[]): DetectedMidiNote[] {
+function mergeBrokenLegatoNotes(
+  notes: readonly DetectedMidiNote[],
+  maxGapMs = 75,
+): DetectedMidiNote[] {
+  const maxGapSec = Math.max(0.01, maxGapMs / 1000);
   const merged: DetectedMidiNote[] = [];
   for (const current of notes) {
     const prevSame = [...merged]
@@ -60,7 +72,7 @@ function mergeBrokenLegatoNotes(notes: readonly DetectedMidiNote[]): DetectedMid
         (m) =>
           m.pitchMidi === current.pitchMidi &&
           current.startTimeSec - (m.startTimeSec + m.durationSec) >= -0.025 &&
-          current.startTimeSec - (m.startTimeSec + m.durationSec) <= 0.075,
+          current.startTimeSec - (m.startTimeSec + m.durationSec) <= maxGapSec,
       );
 
     if (prevSame) {
@@ -191,7 +203,8 @@ function dampTailsOnChordChange(notes: readonly DetectedMidiNote[]): DetectedMid
   return damped;
 }
 
-function alignChordStrums(notes: readonly DetectedMidiNote[]): DetectedMidiNote[] {
+function alignChordStrums(notes: readonly DetectedMidiNote[], windowMs = 35): DetectedMidiNote[] {
+  const windowSec = Math.max(0.005, windowMs / 1000);
   const aligned = notes.map((n) => ({ ...n }));
   for (let i = 0; i < aligned.length; i += 1) {
     const anchor = aligned.at(i);
@@ -200,9 +213,9 @@ function alignChordStrums(notes: readonly DetectedMidiNote[]): DetectedMidiNote[
       const next = aligned.at(j);
       if (!next) continue;
       const delta = next.startTimeSec - anchor.startTimeSec;
-      if (delta > 0 && delta <= 0.035 && next.pitchMidi !== anchor.pitchMidi) {
+      if (delta > 0 && delta <= windowSec && next.pitchMidi !== anchor.pitchMidi) {
         next.startTimeSec = anchor.startTimeSec;
-      } else if (delta > 0.035) {
+      } else if (delta > windowSec) {
         break;
       }
     }
@@ -270,7 +283,9 @@ export function applyAiPostProcessing(
   }
 
   let current = [...rawNotes].sort((a, b) => a.startTimeSec - b.startTimeSec);
-  const detectedBpm = estimateTempoBpmFromNotes(current);
+  const autoBpm = estimateTempoBpmFromNotes(current);
+  const effectiveBpm =
+    settings.quantizeGrid && settings.quantizeBpm !== null ? settings.quantizeBpm : autoBpm;
 
   if (!settings.enabled) {
     return { notes: current, detectedBpm: 120 };
@@ -278,20 +293,26 @@ export function applyAiPostProcessing(
 
   if (settings.noiseFilter) current = filterQuietNoise(current);
   if (settings.suppressPercussion) current = filterPercussiveClusters(current);
-  if (settings.mergeLegato) current = mergeBrokenLegatoNotes(current);
+  if (settings.mergeLegato) current = mergeBrokenLegatoNotes(current, settings.legatoGapMs ?? 75);
   if (settings.debounceRetrigger) current = debounceStringRetriggers(current);
   if (settings.suppressSemitones) current = filterSemitoneBleed(current);
   if (settings.suppressHarmonics) current = filterHarmonicOvertones(current);
   if (settings.graceNoteCleaner) current = cleanChordGraceNotes(current);
   if (settings.chordChangeDamper) current = dampTailsOnChordChange(current);
-  if (settings.alignStrums) current = alignChordStrums(current);
+  if (settings.alignStrums) current = alignChordStrums(current, settings.strumAlignMs ?? 35);
   if (settings.limitPolyphony) current = enforceVoicePolyphonyLimit(current, preset);
   if (settings.keySnapEnabled) current = snapNotesToMusicalKey(current, settings.targetKey);
   if (settings.normalizeVelocity) current = normalizeNoteVelocities(current);
-  if (settings.quantizeGrid) current = quantizeNotesToSmartGrid(current, detectedBpm);
+  if (settings.quantizeGrid) {
+    current = quantizeNotesToSmartGrid(current, {
+      bpm: effectiveBpm,
+      strengthPercent: settings.quantizeStrength ?? 85,
+      fillShortGaps: true,
+    });
+  }
 
   return {
     notes: current.sort((a, b) => a.startTimeSec - b.startTimeSec),
-    detectedBpm,
+    detectedBpm: effectiveBpm,
   };
 }
