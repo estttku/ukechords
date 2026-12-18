@@ -6,7 +6,7 @@ export interface MagicPatternDefinition {
   id: string;
   anchorStringIndex: 0 | 1 | 2 | 3;
   anchorStringName: 'G' | 'C' | 'E' | 'A';
-  quality: 'maj' | 'm' | '7' | 'dim';
+  quality: 'maj' | 'm' | '7' | 'dim7';
   label: string;
   relativeFrets: readonly [number, number, number, number];
   fingers: readonly [number, number, number, number];
@@ -15,28 +15,39 @@ export interface MagicPatternDefinition {
 }
 
 /**
- * 4 ключевых подвижных паттерна аккордов с привязкой тоники к конкретной струне (система Chord Magic).
+ * Подвижные базовые формы аккордов с привязкой тоники к опорной струне (Chord Magic).
  */
 export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
   {
     id: 'g-maj',
-    anchorStringIndex: 0,
-    anchorStringName: 'G',
+    anchorStringIndex: 2,
+    anchorStringName: 'E',
     quality: 'maj',
-    label: 'G-String Major (F/G shape: 2-0-1-0)',
+    label: 'F/G shape',
     relativeFrets: Array.of(2, 0, 1, 0) as unknown as readonly [number, number, number, number],
-    fingers: Array.of(2, 1, 1, 1) as unknown as readonly [number, number, number, number],
-    barreFrom: 1,
-    barreTo: 3,
+    fingers: Array.of(2, 0, 1, 0) as unknown as readonly [number, number, number, number],
+    barreFrom: null,
+    barreTo: null,
   },
   {
     id: 'c-maj',
     anchorStringIndex: 1,
     anchorStringName: 'C',
     quality: 'maj',
-    label: 'C-String Major (C/D shape: 0-0-0-3)',
+    label: 'C shape',
     relativeFrets: Array.of(0, 0, 0, 3) as unknown as readonly [number, number, number, number],
     fingers: Array.of(1, 1, 1, 4) as unknown as readonly [number, number, number, number],
+    barreFrom: 0,
+    barreTo: 2,
+  },
+  {
+    id: 'd-maj',
+    anchorStringIndex: 1,
+    anchorStringName: 'C',
+    quality: 'maj',
+    label: 'D shape',
+    relativeFrets: Array.of(2, 2, 2, 0) as unknown as readonly [number, number, number, number],
+    fingers: Array.of(1, 2, 3, 0) as unknown as readonly [number, number, number, number],
     barreFrom: 0,
     barreTo: 2,
   },
@@ -45,18 +56,18 @@ export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
     anchorStringIndex: 2,
     anchorStringName: 'E',
     quality: 'maj',
-    label: 'E-String Major (Bb shape: 3-2-1-1)',
-    relativeFrets: Array.of(3, 2, 1, 1) as unknown as readonly [number, number, number, number],
-    fingers: Array.of(3, 2, 1, 1) as unknown as readonly [number, number, number, number],
-    barreFrom: 2,
-    barreTo: 3,
+    label: 'G shape',
+    relativeFrets: Array.of(0, 2, 3, 2) as unknown as readonly [number, number, number, number],
+    fingers: Array.of(1, 2, 4, 3) as unknown as readonly [number, number, number, number],
+    barreFrom: 0,
+    barreTo: 0,
   },
   {
     id: 'a-maj',
     anchorStringIndex: 3,
     anchorStringName: 'A',
     quality: 'maj',
-    label: 'A-String Major (Bb/C shape: 3-2-1-1)',
+    label: 'Bb shape',
     relativeFrets: Array.of(3, 2, 1, 1) as unknown as readonly [number, number, number, number],
     fingers: Array.of(3, 2, 1, 1) as unknown as readonly [number, number, number, number],
     barreFrom: 2,
@@ -67,7 +78,7 @@ export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
     anchorStringIndex: 0,
     anchorStringName: 'G',
     quality: 'm',
-    label: 'G-String Minor (Am/Bm shape: 2-0-0-0)',
+    label: 'Am/Bm shape',
     relativeFrets: Array.of(2, 0, 0, 0) as unknown as readonly [number, number, number, number],
     fingers: Array.of(2, 1, 1, 1) as unknown as readonly [number, number, number, number],
     barreFrom: 1,
@@ -75,12 +86,12 @@ export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
   },
   {
     id: 'e-m',
-    anchorStringIndex: 2,
-    anchorStringName: 'E',
+    anchorStringIndex: 1,
+    anchorStringName: 'C',
     quality: 'm',
-    label: 'E-String Minor (Em/Fm shape: 0-4-3-2)',
-    relativeFrets: Array.of(0, 3, 2, 1) as unknown as readonly [number, number, number, number],
-    fingers: Array.of(1, 4, 3, 2) as unknown as readonly [number, number, number, number],
+    label: 'Em/Fm shape',
+    relativeFrets: Array.of(0, 4, 3, 2) as unknown as readonly [number, number, number, number],
+    fingers: Array.of(0, 3, 2, 1) as unknown as readonly [number, number, number, number],
     barreFrom: null,
     barreTo: null,
   },
@@ -89,7 +100,7 @@ export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
     anchorStringIndex: 1,
     anchorStringName: 'C',
     quality: '7',
-    label: 'C-String 7th (C7/D7 shape: 0-0-0-1)',
+    label: 'C7/D7 shape',
     relativeFrets: Array.of(0, 0, 0, 1) as unknown as readonly [number, number, number, number],
     fingers: Array.of(1, 1, 1, 2) as unknown as readonly [number, number, number, number],
     barreFrom: 0,
@@ -99,8 +110,8 @@ export const CHORD_MAGIC_PATTERNS: readonly MagicPatternDefinition[] = Array.of(
     id: 'dim-all',
     anchorStringIndex: 0,
     anchorStringName: 'G',
-    quality: 'dim',
-    label: 'Symmetrical Diminished (2-3-2-3, shifts every 3 frets)',
+    quality: 'dim7',
+    label: 'dim7 shape (×3)',
     relativeFrets: Array.of(0, 1, 0, 1) as unknown as readonly [number, number, number, number],
     fingers: Array.of(1, 3, 2, 4) as unknown as readonly [number, number, number, number],
     barreFrom: null,
@@ -129,7 +140,11 @@ export function buildMagicChordInstance(
 
   const minFret = Math.min(...frets);
   const maxFret = Math.max(...frets);
-  const hasBarre = shiftFrets > 0 && pattern.barreFrom !== null && pattern.barreTo !== null;
+  const hasBarre =
+    shiftFrets > 0 &&
+    pattern.barreFrom !== null &&
+    pattern.barreTo !== null &&
+    pattern.barreFrom !== pattern.barreTo;
 
   return {
     symbol: `${rootPitchClass}${suffix}`,

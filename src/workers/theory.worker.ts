@@ -1,4 +1,4 @@
-import { generateChordVoicings } from '../theory/chord-generator';
+import { generateChordVoicings, type VoicingSearchOptions } from '../theory/chord-generator';
 import { analyzeChordProgression } from '../theory/progression-analyzer';
 import type { ChordVoicing, ProgressionAnalysisResult } from '../types/music';
 
@@ -17,6 +17,7 @@ export type TheoryWorkerRequest =
       payload: {
         chordSymbol: string;
         tuningStrings: readonly [string, string, string, string];
+        options?: VoicingSearchOptions;
       };
     };
 
@@ -32,6 +33,9 @@ export type TheoryWorkerResponse =
       result: ChordVoicing[];
     };
 
+/**
+ * Обрабатывает фоновые расчёты анализа прогрессий и генерации аппликатур.
+ */
 self.onmessage = (event: MessageEvent<TheoryWorkerRequest>) => {
   const message = event.data;
 
@@ -48,6 +52,7 @@ self.onmessage = (event: MessageEvent<TheoryWorkerRequest>) => {
       message.payload.chordSymbol,
       message.payload.tuningStrings,
       12,
+      message.payload.options,
     );
     const response: TheoryWorkerResponse = {
       id: message.id,

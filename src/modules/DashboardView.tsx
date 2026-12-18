@@ -2,22 +2,21 @@ import {
   Activity,
   ArrowRight,
   Check,
+  ClipboardPaste,
   Copy,
   Database,
   Download,
-  HardDrive,
   HelpCircle,
   Pencil,
   Play,
-  Smartphone,
   Star,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
+import { DashboardInfoBanners } from '../components/DashboardInfoBanners';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
@@ -35,7 +34,6 @@ import { theoryWorkerClient } from '../workers/worker-client';
  * Отображает стартовый экран быстрого доступа (Workspace / Dashboard).
  */
 export function DashboardView(): ReactNode {
-  const hasHydrated = useAppStore((s) => s.hasHydrated);
   const localSheets = useAppStore((s) => s.localSheets);
   const markSheetOpened = useAppStore((s) => s.markSheetOpened);
   const leftHanded = useAppStore((s) => s.leftHanded);
@@ -60,11 +58,11 @@ export function DashboardView(): ReactNode {
   const customPicks = useAppStore((s) => s.customPicks);
   const addCustomStrum = useAppStore((s) => s.addCustomStrum);
   const addCustomPick = useAppStore((s) => s.addCustomPick);
+  const customDegreeProgressions = useAppStore((s) => s.customDegreeProgressions);
+  const addCustomDegreeProgression = useAppStore((s) => s.addCustomDegreeProgression);
+  const customScales = useAppStore((s) => s.customScales);
+  const addCustomScale = useAppStore((s) => s.addCustomScale);
   const restoreFromBackup = useAppStore((s) => s.restoreFromBackup);
-  const dismissedOfflineHint = useAppStore((s) => s.dismissedOfflineHint);
-  const dismissedPwaHint = useAppStore((s) => s.dismissedPwaHint);
-  const dismissOfflineHint = useAppStore((s) => s.dismissOfflineHint);
-  const dismissPwaHint = useAppStore((s) => s.dismissPwaHint);
 
   const activeStrings = useMemo(
     () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
@@ -76,17 +74,17 @@ export function DashboardView(): ReactNode {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showTomlHelp, setShowTomlHelp] = useState(false);
   const [showBackupHelp, setShowBackupHelp] = useState(false);
-  const [hideOfflineSession, setHideOfflineSession] = useState(false);
-  const [hidePwaSession, setHidePwaSession] = useState(false);
-  const [neverShowOffline, setNeverShowOffline] = useState(false);
-  const [neverShowPwa, setNeverShowPwa] = useState(false);
+  const [showPasteTomlBox, setShowPasteTomlBox] = useState(false);
+  const [pastedTomlText, setPastedTomlText] = useState('');
 
-  // Чекбоксы выборочного экспорта в TOML
-  const [incTuning, setIncTuning] = useState(true);
-  const [incBpm, setIncBpm] = useState(true);
-  const [incFavChords, setIncFavChords] = useState(true);
-  const [incFavProgs, setIncFavProgs] = useState(true);
-  const [incCustomRhythms, setIncCustomRhythms] = useState(true);
+  // Чекбоксы выборочного экспорта в TOML (по умолчанию все отжаты)
+  const [incTuning, setIncTuning] = useState(false);
+  const [incBpm, setIncBpm] = useState(false);
+  const [incFavChords, setIncFavChords] = useState(false);
+  const [incFavProgs, setIncFavProgs] = useState(false);
+  const [incCustomRhythms, setIncCustomRhythms] = useState(false);
+  const [incCustomDegreeProgs, setIncCustomDegreeProgs] = useState(false);
+  const [incCustomScales, setIncCustomScales] = useState(false);
 
   const showTempStatus = (msg: string): void => {
     setStatusMessage(msg);
@@ -108,7 +106,6 @@ export function DashboardView(): ReactNode {
       setIsAnalyzing(false);
     }
   };
-
   const buildSelectedToml = (): string => {
     const uniqueFavSymbols = Array.from(new Set(favorites.map((f) => f.symbol)));
     return serializePresetToToml({
@@ -137,6 +134,21 @@ export function DashboardView(): ReactNode {
             ),
           }))
         : undefined,
+      customDegreeProgressions: incCustomDegreeProgs
+        ? customDegreeProgressions.map((cp) => ({
+            name: cp.name,
+            numerals: Array.from(cp.numerals),
+            description: cp.description,
+            mode: cp.mode,
+          }))
+        : undefined,
+      customScales: incCustomScales
+        ? customScales.map((cs) => ({
+            name: cs.name,
+            intervals: Array.from(cs.intervals),
+            description: cs.description,
+          }))
+        : undefined,
     });
   };
 
@@ -155,13 +167,11 @@ export function DashboardView(): ReactNode {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportTomlFile = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = e.target.files?.item(0);
-    if (!file) return;
-    const parsed = parsePresetFromToml(await file.text());
+  const applyParsedTomlString = (rawToml: string): boolean => {
+    const parsed = parsePresetFromToml(rawToml);
     if (!parsed) {
       showTempStatus(t('preset_invalid'));
-      return;
+      return false;
     }
     const importedParts: string[] = [];
     const targetTuning = parsed.tuningId ?? tuningId;
@@ -242,11 +252,57 @@ export function DashboardView(): ReactNode {
           : `Picks: ${parsed.customPicks.length}`,
       );
     }
+    if (parsed.customDegreeProgressions && parsed.customDegreeProgressions.length > 0) {
+      for (const cp of parsed.customDegreeProgressions) {
+        addCustomDegreeProgression({
+          id: crypto.randomUUID(),
+          name: cp.name,
+          numerals: cp.numerals,
+          description: cp.description,
+          mode: cp.mode,
+        });
+      }
+      importedParts.push(
+        locale === 'ru'
+          ? `Типовых прогрессий: ${parsed.customDegreeProgressions.length}`
+          : `Degree progs: ${parsed.customDegreeProgressions.length}`,
+      );
+    }
+    if (parsed.customScales && parsed.customScales.length > 0) {
+      for (const cs of parsed.customScales) {
+        addCustomScale({
+          id: crypto.randomUUID(),
+          name: cs.name,
+          intervals: cs.intervals,
+          description: cs.description,
+        });
+      }
+      importedParts.push(
+        locale === 'ru'
+          ? `Гамм: ${parsed.customScales.length}`
+          : `Scales: ${parsed.customScales.length}`,
+      );
+    }
 
     const summary = importedParts.length > 0 ? ` (${importedParts.join(', ')})` : '';
     showTempStatus(`OK: ${parsed.title}${summary}`);
+    return true;
+  };
+  const handleImportTomlFile = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.item(0);
+    if (!file) return;
+    applyParsedTomlString(await file.text());
     e.target.value = '';
   };
+
+  const handleAddPastedToml = (): void => {
+    if (!pastedTomlText.trim()) return;
+    if (applyParsedTomlString(pastedTomlText)) {
+      setPastedTomlText('');
+      setShowPasteTomlBox(false);
+    }
+  };
+
   const handleExportJsonBackup = (): void => {
     const state = useAppStore.getState();
     const json = exportWorkspaceJson({
@@ -256,10 +312,42 @@ export function DashboardView(): ReactNode {
       customStrings: state.customStrings,
       leftHanded: state.leftHanded,
       bpm: state.bpm,
+      uiFontScale: state.uiFontScale,
+      viewerLyricFontSize: state.viewerLyricFontSize,
+      viewerScrollSpeed: state.viewerScrollSpeed,
+      viewerHighContrast: state.viewerHighContrast,
+      viewerUppercaseLyrics: state.viewerUppercaseLyrics,
+      viewerAuthorZebraLines: state.viewerAuthorZebraLines,
+      viewerPartyZebraLines: state.viewerPartyZebraLines,
+      viewerAuthorBarGrid: state.viewerAuthorBarGrid,
+      viewerPartyBarGrid: state.viewerPartyBarGrid,
+      viewerAuthorVerseBlocks: state.viewerAuthorVerseBlocks,
+      viewerPartyVerseBlocks: state.viewerPartyVerseBlocks,
+      noiseThreshold: state.noiseThreshold,
+      trainerStats: state.trainerStats,
+      jamMetronomeSound: state.jamMetronomeSound,
+      jamMetronomeVisual: state.jamMetronomeVisual,
+      viewerMetronomeSound: state.viewerMetronomeSound,
+      viewerMetronomeVisual: state.viewerMetronomeVisual,
+      dismissedOfflineHint: state.dismissedOfflineHint,
+      dismissedPwaHint: state.dismissedPwaHint,
+      dismissedAiPpTip: state.dismissedAiPpTip,
+      dismissedAiPreviewHint: state.dismissedAiPreviewHint,
+      collapsedAnalyzerGuide: state.collapsedAnalyzerGuide,
+      collapsedChordsGuide: state.collapsedChordsGuide,
+      collapsedScalesGuide: state.collapsedScalesGuide,
+      collapsedKeysGuide: state.collapsedKeysGuide,
+      dismissedTipOfTheDay: state.dismissedTipOfTheDay,
+      seenChangelogVersion: state.seenChangelogVersion,
       history: state.history,
       localSheets: state.localSheets,
       favorites: state.favorites,
       favoriteProgressions: state.favoriteProgressions,
+      customStrums: state.customStrums,
+      customPicks: state.customPicks,
+      customDegreeProgressions: state.customDegreeProgressions,
+      customScales: state.customScales,
+      chartCustomVoicings: state.chartCustomVoicings,
     });
     const blob = new Blob(Array.of(json), { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -282,118 +370,9 @@ export function DashboardView(): ReactNode {
     showTempStatus(t('backup_success'));
   };
 
-  const showOfflineCard = hasHydrated && !dismissedOfflineHint && !hideOfflineSession;
-  const showPwaCard = hasHydrated && !dismissedPwaHint && !hidePwaSession;
-
   return (
     <div className="space-y-6">
-      {(showOfflineCard || showPwaCard) && (
-        <div
-          className={`grid grid-cols-1 ${showOfflineCard && showPwaCard ? 'lg:grid-cols-2' : ''} gap-4`}
-        >
-          {showOfflineCard && (
-            <section className="p-4 rounded border border-accent-cyan/40 bg-bg-secondary flex flex-col justify-between gap-3 font-code text-xs">
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 text-accent-cyan font-bold">
-                    <HardDrive className="w-4 h-4 shrink-0" />
-                    <span>{t('hint_offline_title')}</span>
-                  </div>
-                  <button
-                    type="button"
-                    title={t('hint_close')}
-                    onClick={() => {
-                      if (neverShowOffline) dismissOfflineHint();
-                      setHideOfflineSession(true);
-                    }}
-                    className="p-1 rounded text-fg-muted hover:text-accent-red cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-fg-secondary leading-relaxed text-[11px]">
-                  {t('hint_offline_body')}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-border-subtle/60">
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted hover:text-fg-primary cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={neverShowOffline}
-                    onChange={(e) => setNeverShowOffline(e.target.checked)}
-                    className="accent-accent-cyan cursor-pointer"
-                  />
-                  <span>{t('hint_dont_show_again')}</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (neverShowOffline) dismissOfflineHint();
-                    setHideOfflineSession(true);
-                  }}
-                  className="px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-[11px] text-fg-primary hover:border-accent-cyan cursor-pointer"
-                >
-                  {t('hint_close')}
-                </button>
-              </div>
-            </section>
-          )}
-
-          {showPwaCard && (
-            <section className="p-4 rounded border border-accent-purple/40 bg-bg-secondary flex flex-col justify-between gap-3 font-code text-xs">
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 text-accent-green font-bold">
-                    <Smartphone className="w-4 h-4 shrink-0" />
-                    <span>{t('hint_pwa_title')}</span>
-                  </div>
-                  <button
-                    type="button"
-                    title={t('hint_close')}
-                    onClick={() => {
-                      if (neverShowPwa) dismissPwaHint();
-                      setHidePwaSession(true);
-                    }}
-                    className="p-1 rounded text-fg-muted hover:text-accent-red cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="text-fg-secondary leading-relaxed text-[11px] space-y-0.5">
-                  {t('hint_pwa_body')
-                    .split('\n')
-                    .map((line, idx) => (
-                      <div key={`pwa-line-${idx}`}>{line}</div>
-                    ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-border-subtle/60">
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted hover:text-fg-primary cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={neverShowPwa}
-                    onChange={(e) => setNeverShowPwa(e.target.checked)}
-                    className="accent-accent-purple cursor-pointer"
-                  />
-                  <span>{t('hint_dont_show_again')}</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (neverShowPwa) dismissPwaHint();
-                    setHidePwaSession(true);
-                  }}
-                  className="px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-[11px] text-fg-primary hover:border-accent-purple cursor-pointer"
-                >
-                  {t('hint_close')}
-                </button>
-              </div>
-            </section>
-          )}
-        </div>
-      )}
+      <DashboardInfoBanners />
 
       {/* Виджет быстрого анализа прогрессии */}
       <section className="p-4 sm:p-5 rounded border border-border-subtle bg-bg-secondary">
@@ -465,7 +444,6 @@ export function DashboardView(): ReactNode {
               ))}
             </div>
           </div>
-
           {/* Обмен настройками (TOML) + JSON бэкап */}
           <div className="pt-3 border-t border-border-subtle space-y-2.5">
             <div className="flex items-center gap-1.5">
@@ -475,7 +453,7 @@ export function DashboardView(): ReactNode {
               <button
                 type="button"
                 onClick={() => setShowTomlHelp(!showTomlHelp)}
-                title={t('preset_help_tooltip')}
+                data-tip={t('preset_help_tooltip')}
                 className="text-accent-cyan hover:text-accent-purple cursor-pointer"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
@@ -525,7 +503,7 @@ export function DashboardView(): ReactNode {
                 />
                 <span>{t('preset_include_fav_progs')}</span>
               </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer col-span-2">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={incCustomRhythms}
@@ -533,6 +511,24 @@ export function DashboardView(): ReactNode {
                   className="accent-accent-purple"
                 />
                 <span>{t('preset_include_custom_rhythm')}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incCustomDegreeProgs}
+                  onChange={(e) => setIncCustomDegreeProgs(e.target.checked)}
+                  className="accent-accent-purple"
+                />
+                <span>{t('preset_include_custom_degree_progs')}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incCustomScales}
+                  onChange={(e) => setIncCustomScales(e.target.checked)}
+                  className="accent-accent-purple"
+                />
+                <span>{t('preset_include_custom_scales')}</span>
               </label>
             </div>
 
@@ -544,6 +540,18 @@ export function DashboardView(): ReactNode {
               >
                 <Copy className="w-3 h-3" />
                 <span>{t('preset_export_toml')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPasteTomlBox(!showPasteTomlBox)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-code text-xs cursor-pointer ${
+                  showPasteTomlBox
+                    ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                    : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan'
+                }`}
+              >
+                <ClipboardPaste className="w-3 h-3" />
+                <span>{t('preset_paste_toml_btn')}</span>
               </button>
               <button
                 type="button"
@@ -565,6 +573,28 @@ export function DashboardView(): ReactNode {
               </label>
             </div>
 
+            {showPasteTomlBox && (
+              <div className="p-2.5 rounded border border-accent-cyan/40 bg-bg-primary space-y-2">
+                <textarea
+                  rows={4}
+                  value={pastedTomlText}
+                  onChange={(e) => setPastedTomlText(e.target.value)}
+                  placeholder={t('preset_paste_toml_placeholder')}
+                  className="w-full p-2 rounded border border-border-subtle bg-bg-secondary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan resize-y"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={!pastedTomlText.trim()}
+                    onClick={handleAddPastedToml}
+                    className="px-3 py-1 rounded bg-accent-green text-bg-primary font-code text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-40"
+                  >
+                    {t('preset_paste_toml_add')}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="pt-2 border-t border-border-subtle/60 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 font-code text-[11px] text-fg-muted">
@@ -573,7 +603,7 @@ export function DashboardView(): ReactNode {
                   <button
                     type="button"
                     onClick={() => setShowBackupHelp(!showBackupHelp)}
-                    title={t('backup_help_tooltip')}
+                    data-tip={t('backup_help_tooltip')}
                     className="text-accent-cyan hover:text-accent-purple cursor-pointer ml-0.5"
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
@@ -689,29 +719,27 @@ export function DashboardView(): ReactNode {
             </p>
           ) : (
             <ul className="space-y-1.5 max-h-72 overflow-y-auto">
-              {history.map((item) => {
-                const chainText = item.chords.map((c) => c.normalizedSymbol).join(' ');
-                return (
-                  <li key={item.timestamp}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProgressionInput(chainText);
-                        saveAnalysisResult(item);
-                        setActiveTab('analyzer');
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded border border-border-subtle bg-bg-primary hover:border-accent-orange text-left cursor-pointer"
-                    >
-                      <span className="font-code text-xs text-fg-primary truncate">
-                        {chainText}
-                      </span>
+              {history.map((item) => (
+                <li key={`${item.progression}-${item.timestamp}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProgressionInput(item.progression);
+                      setActiveTab('analyzer');
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded border border-border-subtle bg-bg-primary hover:border-accent-orange text-left cursor-pointer"
+                  >
+                    <span className="font-code text-xs text-fg-primary truncate">
+                      {item.progression}
+                    </span>
+                    {item.detectedKey && (
                       <span className="font-code text-[11px] text-accent-purple shrink-0 ml-2">
                         [{item.detectedKey}]
                       </span>
-                    </button>
-                  </li>
-                );
-              })}
+                    )}
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
         </section>

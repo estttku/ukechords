@@ -288,7 +288,7 @@ export function applyAiPostProcessing(
 
   let current = [...rawNotes].sort((a, b) => a.startTimeSec - b.startTimeSec);
   const autoBpm = estimateTempoBpmFromNotes(current);
-  const resolvedTempoBpm = settings.detectTempo ? (settings.customBpm ?? autoBpm) : 120;
+  const resolvedTempoBpm = settings.customBpm ?? autoBpm;
   const effectiveBpm =
     settings.quantizeGrid && settings.quantizeBpm !== null
       ? settings.quantizeBpm

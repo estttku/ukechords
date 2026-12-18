@@ -19,6 +19,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { APP_VERSION } from '../assets/changelog';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import type { ModuleTab, TuningId } from '../types/music';
@@ -43,6 +44,8 @@ export function Header(): ReactNode {
   const setLeftHanded = useAppStore((s) => s.setLeftHanded);
   const uiFontScale = useAppStore((s) => s.uiFontScale);
   const setUiFontScale = useAppStore((s) => s.setUiFontScale);
+  const dismissedTipOfTheDay = useAppStore((s) => s.dismissedTipOfTheDay);
+  const setDismissedTipOfTheDay = useAppStore((s) => s.setDismissedTipOfTheDay);
   const tuningIdForStrings = useAppStore((s) => s.tuningId);
   const customStringsForStrings = useAppStore((s) => s.customStrings);
   const activeStrings = useMemo(
@@ -94,9 +97,7 @@ export function Header(): ReactNode {
             <span className="font-code text-xs px-1.5 py-0.5 rounded bg-accent-purple/15 text-accent-purple border border-accent-purple/30 font-semibold">
               &lt;UkeChords/&gt;
             </span>
-            <span className="hidden lg:inline text-xs text-fg-muted font-code">
-              {t('app_subtitle')}
-            </span>
+            <span className="hidden lg:inline text-xs text-fg-muted font-code">v{APP_VERSION}</span>
           </button>
 
           {/* Глобальные контролы: Строй, Левша, Лицензия, Тема, Язык */}
@@ -204,53 +205,67 @@ export function Header(): ReactNode {
 
         {settingsOpen && (
           <div className="border-t border-border-subtle/70 bg-bg-primary/90">
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-end gap-2 font-code text-xs">
-              <span className="text-fg-secondary">{t('setting_ui_font_scale')}:</span>
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-3 font-code text-xs">
+              <label className="inline-flex items-center gap-1.5 text-fg-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!dismissedTipOfTheDay}
+                  onChange={(e) => setDismissedTipOfTheDay(!e.target.checked)}
+                  className="accent-accent-orange cursor-pointer"
+                />
+                <span>{t('setting_show_daily_tip')}</span>
+              </label>
 
-              <button
-                type="button"
-                onClick={() => setUiFontScale(uiFontScale - 5)}
-                disabled={uiFontScale <= 85}
-                title="-5%"
-                className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-fg-secondary">{t('setting_ui_font_scale')}:</span>
 
-              <input
-                type="range"
-                min={85}
-                max={125}
-                step={5}
-                value={draftFontScale}
-                onChange={(e) => setDraftFontScale(Number(e.target.value))}
-                onPointerUp={() => setUiFontScale(draftFontScale)}
-                onKeyUp={() => setUiFontScale(draftFontScale)}
-                className="w-28 accent-accent-cyan cursor-pointer"
-              />
-
-              <button
-                type="button"
-                onClick={() => setUiFontScale(uiFontScale + 5)}
-                disabled={uiFontScale >= 125}
-                title="+5%"
-                className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-
-              <span className="text-accent-cyan font-bold w-10 text-center">{draftFontScale}%</span>
-
-              {uiFontScale !== 100 && (
                 <button
                   type="button"
-                  onClick={() => setUiFontScale(100)}
-                  title="100%"
-                  className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-muted hover:text-accent-orange cursor-pointer"
+                  onClick={() => setUiFontScale(uiFontScale - 5)}
+                  disabled={uiFontScale <= 85}
+                  title="-5%"
+                  className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-              )}
+
+                <input
+                  type="range"
+                  min={85}
+                  max={125}
+                  step={5}
+                  value={draftFontScale}
+                  onChange={(e) => setDraftFontScale(Number(e.target.value))}
+                  onPointerUp={() => setUiFontScale(draftFontScale)}
+                  onKeyUp={() => setUiFontScale(draftFontScale)}
+                  className="w-28 accent-accent-cyan cursor-pointer"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setUiFontScale(uiFontScale + 5)}
+                  disabled={uiFontScale >= 125}
+                  title="+5%"
+                  className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan cursor-pointer disabled:opacity-35"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+
+                <span className="text-accent-cyan font-bold w-10 text-center">
+                  {draftFontScale}%
+                </span>
+
+                {uiFontScale !== 100 && (
+                  <button
+                    type="button"
+                    onClick={() => setUiFontScale(100)}
+                    title="100%"
+                    className="p-1 rounded border border-border-subtle bg-bg-tertiary text-fg-muted hover:text-accent-orange cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

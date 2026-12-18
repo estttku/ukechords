@@ -1,4 +1,4 @@
-import { generateChordVoicings } from '../theory/chord-generator';
+import { generateChordVoicings, type VoicingSearchOptions } from '../theory/chord-generator';
 import { analyzeChordProgression } from '../theory/progression-analyzer';
 import type { ChordVoicing, ProgressionAnalysisResult } from '../types/music';
 import type { TheoryWorkerRequest, TheoryWorkerResponse } from './theory.worker';
@@ -73,17 +73,18 @@ class TheoryWorkerClient {
   public async generateVoicingsAsync(
     chordSymbol: string,
     tuningStrings: readonly [string, string, string, string],
+    options?: VoicingSearchOptions,
   ): Promise<ChordVoicing[]> {
     const worker = this.ensureWorker();
     if (!worker) {
-      return generateChordVoicings(chordSymbol, tuningStrings, 12);
+      return generateChordVoicings(chordSymbol, tuningStrings, 12, options);
     }
 
     const id = crypto.randomUUID();
     const request: TheoryWorkerRequest = {
       id,
       type: 'GENERATE_VOICINGS',
-      payload: { chordSymbol, tuningStrings },
+      payload: { chordSymbol, tuningStrings, options },
     };
 
     return await new Promise<ChordVoicing[]>((resolve) => {

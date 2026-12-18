@@ -1,78 +1,33 @@
 import { Chord } from '@tonaljs/tonal';
-import { Printer, Volume2 } from 'lucide-react';
+import { Volume2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { BarreTrainerPanel } from '../components/BarreTrainerPanel';
+import { ChordChartPanel } from '../components/ChordChartPanel';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
+import { ChordIntervalStrip } from '../components/ChordIntervalStrip';
 import { ChordMagicPanel } from '../components/ChordMagicPanel';
+import { FavoriteChordsSection } from '../components/FavoriteChordsSection';
+import { ModuleGuideBanner } from '../components/ModuleGuideBanner';
+import { type DropdownOptionItem, SearchableDropdown } from '../components/SearchableDropdown';
+import { VoicingBadgesLine } from '../components/VoicingBadgesLine';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
-import { generateChordVoicings } from '../theory/chord-generator';
-import { describeIntervalLabel, findOneFingerNeighbors } from '../theory/chord-substitutions';
+import { getPlayableChordSuffixes, PRIMARY_CHORD_TYPES } from '../theory/chord-catalog';
+import { generateChordVoicings, type VoicingOmissionMode } from '../theory/chord-generator';
+import {
+  describeChordFullName,
+  describeIntervalLabel,
+  findOneFingerNeighbors,
+} from '../theory/chord-substitutions';
 import { getChromaticRoots } from '../theory/fretboard-math';
-import type { ChordVoicing, FavoriteChordItem, TuningId } from '../types/music';
+import type { ChordVoicing } from '../types/music';
 import { getStandardTunings } from '../utils/preset-toml';
 import { theoryWorkerClient } from '../workers/worker-client';
 
-const CHORD_TYPES = Array.of(
-  { id: 'maj', label: 'Major' },
-  { id: 'm', label: 'm' },
-  { id: '7', label: '7' },
-  { id: 'maj7', label: 'maj7' },
-  { id: 'm7', label: 'm7' },
-  { id: 'dim', label: 'dim' },
-  { id: 'aug', label: 'aug' },
-  { id: 'sus2', label: 'sus2' },
-  { id: 'sus4', label: 'sus4' },
-  { id: 'add9', label: 'add9' },
-  { id: '6', label: '6' },
-  { id: 'm6', label: 'm6' },
-  { id: '9', label: '9' },
-  { id: 'm7b5', label: 'm7b5' },
-);
-
-const BASIC_CHART_CHORDS = Array.of(
-  'C',
-  'Cm',
-  'C7',
-  'Cmaj7',
-  'D',
-  'Dm',
-  'D7',
-  'Dm7',
-  'E',
-  'Em',
-  'E7',
-  'Em7',
-  'F',
-  'Fm',
-  'F7',
-  'Fmaj7',
-  'G',
-  'Gm',
-  'G7',
-  'Gm7',
-  'A',
-  'Am',
-  'A7',
-  'Am7',
-  'Bb',
-  'Bm',
-  'B7',
-  'Bm7b5',
-);
-
-const ALL_CHART_CHORDS = getChromaticRoots().flatMap((r) =>
-  Array.of(r.id, `${r.id}m`, `${r.id}7`, `${r.id}maj7`, `${r.id}m7`, `${r.id}dim`),
-);
-
-function classifyFavoriteGroup(symbol: string): 'major' | 'minor' | 'seventh' | 'other' {
-  if (symbol.includes('7')) return 'seventh';
-  if (/^[A-G][#b]?m(?!aj)/.test(symbol)) return 'minor';
-  if (/^[A-G][#b]?$/.test(symbol)) return 'major';
-  return 'other';
-}
-
+/**
+ * Отображает справочник аккордов, таблицу, баррэ и подвижные формы.
+ */
 export function ChordsView(): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const tuningId = useAppStore((s) => s.tuningId);
@@ -81,7 +36,8 @@ export function ChordsView(): ReactNode {
   const root = useAppStore((s) => s.selectedChordRoot);
   const type = useAppStore((s) => s.selectedChordType);
   const setSelectedChord = useAppStore((s) => s.setSelectedChord);
-  const favorites = useAppStore((s) => s.favorites);
+  const collapsedChordsGuide = useAppStore((s) => s.collapsedChordsGuide);
+  const toggleChordsGuide = useAppStore((s) => s.toggleChordsGuide);
 
   const activeStrings = useMemo(
     () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
@@ -90,72 +46,143 @@ export function ChordsView(): ReactNode {
 
   const { t } = createTranslator(locale);
   const [subMode, setSubMode] = useState<'library' | 'chart' | 'barre' | 'magic'>('library');
-  const [chartScope, setChartScope] = useState<'basic' | 'all'>('basic');
-  const [voicings, setVoicings] = useState<ChordVoicing[]>([]);
+  const [omissionMode, setOmissionMode] = useState<VoicingOmissionMode>('standard');
+  const [allowMutedStrings, setAllowMutedStrings] = useState(false);
+  const [voicingsState, setVoicingsState] = useState<{
+    signature: string;
+    list: ChordVoicing[];
+  }>({ signature: '', list: [] });
+  const [selectedVoicingIdx, setSelectedVoicingIdx] = useState<number>(0);
 
   const symbol = type === 'maj' ? root : `${root}${type}`;
+  const currentSearchSignature = `${symbol}|${activeStrings.join('-')}|${omissionMode}|${allowMutedStrings ? 1 : 0}`;
   const chordMeta = Chord.get(symbol);
+  const displayedChordTypes = useMemo(() => {
+    if (PRIMARY_CHORD_TYPES.some((ct) => ct.id === type)) {
+      return PRIMARY_CHORD_TYPES;
+    }
+    return Array.of(...PRIMARY_CHORD_TYPES, {
+      id: type,
+      label: type === 'maj' ? 'Major' : type,
+    });
+  }, [type]);
+
+  // Показываем все типы аккордов, играбельные на укулеле (включая сокращённые укулеле-формы)
+  const playableSuffixes = useMemo(
+    () =>
+      getPlayableChordSuffixes(root, activeStrings, {
+        omissionMode: 'all',
+        allowMutedStrings,
+      }),
+    [root, activeStrings, allowMutedStrings],
+  );
+
+  const hasOmitFifthVoicings = useMemo(
+    () =>
+      generateChordVoicings(symbol, activeStrings, 12, {
+        omissionMode: 'omit-fifth',
+        allowMutedStrings,
+      }).length > 0,
+    [symbol, activeStrings, allowMutedStrings],
+  );
+
+  const hasRootlessVoicings = useMemo(
+    () =>
+      generateChordVoicings(symbol, activeStrings, 12, {
+        omissionMode: 'rootless',
+        allowMutedStrings,
+      }).length > 0,
+    [symbol, activeStrings, allowMutedStrings],
+  );
+
+  useEffect(() => {
+    if (omissionMode === 'omit-fifth' && !hasOmitFifthVoicings) {
+      setOmissionMode('standard');
+    } else if (omissionMode === 'rootless' && !hasRootlessVoicings) {
+      setOmissionMode('standard');
+    }
+  }, [omissionMode, hasOmitFifthVoicings, hasRootlessVoicings]);
 
   useEffect(() => {
     let active = true;
-    void theoryWorkerClient.generateVoicingsAsync(symbol, activeStrings).then((list) => {
-      if (active) setVoicings(list);
-    });
+    void theoryWorkerClient
+      .generateVoicingsAsync(symbol, activeStrings, { omissionMode, allowMutedStrings })
+      .then((list) => {
+        if (active) {
+          setVoicingsState({ signature: currentSearchSignature, list });
+          setSelectedVoicingIdx(0);
+        }
+      });
     return () => {
       active = false;
     };
-  }, [symbol, activeStrings]);
+  }, [symbol, activeStrings, omissionMode, allowMutedStrings, currentSearchSignature]);
+
+  // Исключаем рассинхрон на 1 кадр между новым аккордом и старыми ладами при ожидании Web Worker
+  const voicings = useMemo(() => {
+    if (voicingsState.signature === currentSearchSignature) {
+      return voicingsState.list;
+    }
+    return generateChordVoicings(symbol, activeStrings, 12, {
+      omissionMode,
+      allowMutedStrings,
+    });
+  }, [
+    voicingsState,
+    currentSearchSignature,
+    symbol,
+    activeStrings,
+    omissionMode,
+    allowMutedStrings,
+  ]);
+
+  const safeSelectedIdx =
+    voicingsState.signature === currentSearchSignature ? selectedVoicingIdx : 0;
+  const activeStripVoicing = voicings.at(safeSelectedIdx) ?? voicings.at(0) ?? null;
+
+  const dropdownSuffixOptions = useMemo<DropdownOptionItem[]>(() => {
+    const rawList = playableSuffixes.includes(type)
+      ? playableSuffixes
+      : Array.of(type, ...playableSuffixes);
+    return rawList.map((suf) => {
+      const itemSym = suf === 'maj' ? root : `${root}${suf}`;
+      return {
+        value: suf,
+        label: suf === 'maj' ? 'Major' : suf,
+        tooltip: describeChordFullName(itemSym, locale),
+      };
+    });
+  }, [playableSuffixes, type, root, locale]);
 
   const oneFingerNeighbors = useMemo(() => {
     const first = voicings.at(0);
     if (!first) return [];
     return findOneFingerNeighbors(first.frets, activeStrings, symbol);
   }, [voicings, activeStrings, symbol]);
-  // Группируем любимые аккорды по строям, а внутри каждого строя — по типу (мажорные, минорные, септаккорды, прочие)
-  const favoritesByTuning = useMemo(() => {
-    const tuningOrder: TuningId[] = Array.of('high-g', 'low-g', 'baritone', 'd-tuning', 'custom');
-    const tuningLabels: Record<TuningId, string> = {
-      'high-g': t('tuning_high_g'),
-      'low-g': t('tuning_low_g'),
-      baritone: t('tuning_baritone'),
-      'd-tuning': t('tuning_d_tuning'),
-      custom: t('tuning_custom'),
-    };
 
-    return tuningOrder
-      .map((tId) => {
-        const itemsInTuning = favorites.filter((f) => f.tuningId === tId);
-        if (itemsInTuning.length === 0) return null;
-
-        const subGroups: Array<{ title: string; items: FavoriteChordItem[] }> = Array.of(
-          { title: t('chord_group_major'), items: [] },
-          { title: t('chord_group_minor'), items: [] },
-          { title: t('chord_group_seventh'), items: [] },
-          { title: t('chord_group_other'), items: [] },
-        );
-
-        for (const fav of itemsInTuning) {
-          const cat = classifyFavoriteGroup(fav.symbol);
-          const idx = cat === 'major' ? 0 : cat === 'minor' ? 1 : cat === 'seventh' ? 2 : 3;
-          subGroups.at(idx)?.items.push(fav);
-        }
-
-        const stringsForTuning = tId === 'custom' ? customStrings : getStandardTunings()[tId];
-
-        return {
-          tuningId: tId,
-          tuningTitle: tuningLabels[tId],
-          stringsForTuning,
-          groups: subGroups.filter((g) => g.items.length > 0),
-        };
-      })
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [favorites, customStrings, t]);
-
-  const chartList = chartScope === 'basic' ? BASIC_CHART_CHORDS : ALL_CHART_CHORDS;
+  const handleSelectChordTypeFromDropdown = (nextType: string): void => {
+    setSelectedChord(root, nextType);
+    const nextSym = nextType === 'maj' ? root : `${root}${nextType}`;
+    const hasInCurrentMode =
+      generateChordVoicings(nextSym, activeStrings, 12, {
+        omissionMode,
+        allowMutedStrings,
+      }).length > 0;
+    if (!hasInCurrentMode && omissionMode !== 'all') {
+      setOmissionMode('all');
+    }
+  };
 
   return (
     <div className="space-y-6">
+      <ModuleGuideBanner
+        title={t('chords_guide_title')}
+        body={t('chords_guide_body')}
+        collapsed={collapsedChordsGuide}
+        onToggle={toggleChordsGuide}
+        accentClass="orange"
+      />
+
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-code text-sm font-bold text-accent-purple">
           {t('chords_title')}
@@ -163,42 +190,23 @@ export function ChordsView(): ReactNode {
         </h2>
 
         <div className="inline-flex flex-wrap rounded border border-border-subtle bg-bg-secondary p-0.5 font-code text-xs">
-          <button
-            type="button"
-            onClick={() => setSubMode('library')}
-            className={`px-3 py-1 rounded cursor-pointer ${
-              subMode === 'library' ? 'bg-accent-purple text-bg-primary font-bold' : 'text-fg-muted'
-            }`}
-          >
-            {t('chords_tab_library')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode('chart')}
-            className={`px-3 py-1 rounded cursor-pointer ${
-              subMode === 'chart' ? 'bg-accent-purple text-bg-primary font-bold' : 'text-fg-muted'
-            }`}
-          >
-            {t('chords_tab_chart')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode('barre')}
-            className={`px-3 py-1 rounded cursor-pointer ${
-              subMode === 'barre' ? 'bg-accent-purple text-bg-primary font-bold' : 'text-fg-muted'
-            }`}
-          >
-            {t('chords_tab_barre')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode('magic')}
-            className={`px-3 py-1 rounded cursor-pointer ${
-              subMode === 'magic' ? 'bg-accent-purple text-bg-primary font-bold' : 'text-fg-muted'
-            }`}
-          >
-            {t('chords_tab_magic')}
-          </button>
+          {Array.of(
+            { id: 'library' as const, label: t('chords_tab_library') },
+            { id: 'chart' as const, label: t('chords_tab_chart') },
+            { id: 'barre' as const, label: t('chords_tab_barre') },
+            { id: 'magic' as const, label: t('chords_tab_magic') },
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubMode(tab.id)}
+              className={`px-3 py-1 rounded cursor-pointer ${
+                subMode === tab.id ? 'bg-accent-purple text-bg-primary font-bold' : 'text-fg-muted'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -215,7 +223,7 @@ export function ChordsView(): ReactNode {
                 {chordMeta.intervals.map((iv, idx) => (
                   <span key={`${iv}-${idx}`} className="inline-flex items-center">
                     <strong
-                      title={describeIntervalLabel(iv, locale)}
+                      data-tip={describeIntervalLabel(iv, locale)}
                       className="text-accent-orange underline decoration-dotted cursor-help"
                     >
                       {iv}
@@ -247,12 +255,14 @@ export function ChordsView(): ReactNode {
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {CHORD_TYPES.map((ct) => {
+              {displayedChordTypes.map((ct) => {
                 const isSelected = type === ct.id;
+                const previewSym = ct.id === 'maj' ? root : `${root}${ct.id}`;
                 return (
                   <button
                     key={ct.id}
                     type="button"
+                    data-tip={describeChordFullName(previewSym, locale)}
                     onClick={() => setSelectedChord(root, ct.id)}
                     className={`px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
                       isSelected
@@ -266,7 +276,72 @@ export function ChordsView(): ReactNode {
               })}
             </div>
 
-            {/* Соседние аккорды по 1 сдвинутому пальцу */}
+            {/* Строка 1: Выпадающий список всех аккордов с поиском, навигацией стрелками и увеличенной на 50% высотой */}
+            <div className="flex flex-wrap items-center gap-2 font-code text-xs">
+              <span className="text-fg-muted">{t('chords_all_types_label')}:</span>
+              <SearchableDropdown
+                options={dropdownSuffixOptions}
+                value={type}
+                onChange={handleSelectChordTypeFromDropdown}
+                searchPlaceholder={t('dropdown_search_placeholder')}
+                searchCaseMode="strict-single-letter"
+                triggerClassName="w-[210px]"
+                menuWidthClassName="w-60"
+                maxHeightClassName="max-h-80"
+                triggerTooltip={describeChordFullName(symbol, locale)}
+              />
+            </div>
+
+            {/* Строка 2: Чекбокс глушения слева и режимы аппликатур справа */}
+            <div className="flex flex-wrap items-center justify-between gap-3 font-code text-xs">
+              <label className="inline-flex items-center gap-1.5 text-fg-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowMutedStrings}
+                  onChange={(e) => setAllowMutedStrings(e.target.checked)}
+                  style={{ accentColor: '#cc3b3b' }}
+                  className="cursor-pointer"
+                />
+                <span>
+                  {t('chords_allow_muted')} (<span className="text-accent-red font-bold">×</span>)
+                </span>
+              </label>
+
+              <div className="inline-flex flex-wrap rounded border border-border-subtle bg-bg-primary p-0.5">
+                {Array.of(
+                  { id: 'standard' as const, label: t('chords_voicing_standard'), disabled: false },
+                  {
+                    id: 'omit-fifth' as const,
+                    label: t('chords_voicing_omit5'),
+                    disabled: !hasOmitFifthVoicings,
+                  },
+                  {
+                    id: 'rootless' as const,
+                    label: t('chords_voicing_rootless'),
+                    disabled: !hasRootlessVoicings,
+                  },
+                  { id: 'muted-only' as const, label: t('chords_voicing_muted'), disabled: false },
+                  { id: 'all' as const, label: t('chords_voicing_all'), disabled: false },
+                ).map((modeOpt) => (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    disabled={modeOpt.disabled}
+                    onClick={() => setOmissionMode(modeOpt.id)}
+                    className={`px-2 py-0.5 rounded ${
+                      modeOpt.disabled
+                        ? 'text-fg-muted/35 cursor-not-allowed'
+                        : omissionMode === modeOpt.id
+                          ? 'bg-accent-green text-bg-primary font-bold cursor-pointer'
+                          : 'text-fg-muted hover:text-fg-primary cursor-pointer'
+                    }`}
+                  >
+                    {modeOpt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {oneFingerNeighbors.length > 0 && (
               <div className="pt-2 border-t border-border-subtle/60 flex flex-wrap items-center gap-2 font-code text-xs">
                 <span className="text-fg-muted">{t('chords_one_finger_label')}:</span>
@@ -274,6 +349,7 @@ export function ChordsView(): ReactNode {
                   <button
                     key={nb.symbol}
                     type="button"
+                    data-tip={describeChordFullName(nb.symbol, locale)}
                     onClick={() => {
                       const m = nb.symbol.match(/^([A-G][#b]?)(.*)$/);
                       setSelectedChord(m?.at(1) ?? 'C', m?.at(2) || 'maj');
@@ -286,91 +362,75 @@ export function ChordsView(): ReactNode {
               </div>
             )}
           </section>
+
+          {activeStripVoicing && (
+            <ChordIntervalStrip
+              chordSymbol={symbol}
+              frets={activeStripVoicing.frets}
+              tuningStrings={activeStrings}
+            />
+          )}
+
           <div className="no-print grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-            {voicings.map((v, idx) => (
-              <div
-                key={`${v.frets.join('-')}-${idx}`}
-                className="p-2.5 rounded border border-border-subtle bg-bg-secondary flex flex-col items-center gap-2"
-              >
-                <div className="w-full flex items-center justify-between font-code text-[11px] text-fg-muted">
-                  <span>
-                    {t('chords_variation')} #{idx + 1}
-                  </span>
-                </div>
-
-                <ChordDiagramSvg
-                  symbol={symbol}
-                  voicing={v}
-                  tuningStrings={activeStrings}
-                  leftHanded={leftHanded}
-                  compact
-                  showLike
-                  showExportSvg
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    void ukuleleSynth.playChordVoicing(v.frets, activeStrings, 'down', 0.025)
-                  }
-                  className="w-full inline-flex items-center justify-center gap-1 py-1 rounded border border-border-subtle bg-bg-primary font-code text-[11px] text-accent-green hover:border-accent-green cursor-pointer"
+            {voicings.map((v, idx) => {
+              const isSelectedCard = idx === safeSelectedIdx;
+              return (
+                <div
+                  key={`${v.frets.join('-')}-${idx}`}
+                  onClick={() => setSelectedVoicingIdx(idx)}
+                  className={`p-2.5 rounded border flex flex-col items-center gap-2 transition-colors cursor-pointer ${
+                    isSelectedCard
+                      ? 'border-accent-orange bg-accent-orange/10 ring-1 ring-accent-orange'
+                      : 'border-border-subtle bg-bg-secondary hover:border-border-strong'
+                  }`}
                 >
-                  <Volume2 className="w-3 h-3" />
-                  <span>{v.frets.join(' ')}</span>
-                </button>
-              </div>
-            ))}
+                  <div className="w-full flex items-center justify-between font-code text-[11px] text-fg-muted">
+                    <span>
+                      {t('chords_variation')} #{idx + 1}
+                    </span>
+                  </div>
+                  <ChordDiagramSvg
+                    symbol={symbol}
+                    voicing={v}
+                    tuningStrings={activeStrings}
+                    leftHanded={leftHanded}
+                    compact
+                    showLike
+                    showExportSvg
+                  />
+                  <div className="mt-auto w-full flex flex-col items-center gap-2">
+                    <VoicingBadgesLine
+                      symbol={symbol}
+                      frets={v.frets}
+                      tuningStrings={activeStrings}
+                      t={t}
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedVoicingIdx(idx);
+                        void ukuleleSynth.playChordVoicing(v.frets, activeStrings, 'down', 0.025);
+                      }}
+                      className={`w-full inline-flex items-center justify-center gap-1 py-1 rounded border font-code text-[11px] transition-colors cursor-pointer ${
+                        isSelectedCard
+                          ? 'border-accent-orange/50 bg-accent-orange/15 text-accent-orange font-bold hover:border-accent-orange'
+                          : 'border-border-subtle bg-bg-primary text-accent-green hover:border-accent-green'
+                      }`}
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>{v.frets.map((f) => (f < 0 ? '×' : f)).join(' ')}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </>
       )}
 
       {subMode === 'chart' && (
-        <div className="no-print space-y-3">
-          <div className="inline-flex rounded border border-border-subtle bg-bg-secondary p-0.5 font-code text-xs">
-            <button
-              type="button"
-              onClick={() => setChartScope('basic')}
-              className={`px-3 py-1 rounded cursor-pointer ${
-                chartScope === 'basic'
-                  ? 'bg-accent-cyan text-bg-primary font-bold'
-                  : 'text-fg-muted'
-              }`}
-            >
-              {t('chords_chart_basic')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartScope('all')}
-              className={`px-3 py-1 rounded cursor-pointer ${
-                chartScope === 'all' ? 'bg-accent-cyan text-bg-primary font-bold' : 'text-fg-muted'
-              }`}
-            >
-              {t('chords_chart_all')}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-            {chartList.map((ch) => {
-              const firstVoicing = generateChordVoicings(ch, activeStrings, 6).at(0);
-              if (!firstVoicing) return null;
-              return (
-                <div
-                  key={ch}
-                  className="p-2 rounded border border-border-subtle bg-bg-secondary flex justify-center"
-                >
-                  <ChordDiagramSvg
-                    symbol={ch}
-                    voicing={firstVoicing}
-                    tuningStrings={activeStrings}
-                    leftHanded={leftHanded}
-                    compact
-                    showLike
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <ChordChartPanel tuningStrings={activeStrings} leftHanded={leftHanded} />
       )}
 
       {subMode === 'barre' && (
@@ -381,82 +441,9 @@ export function ChordsView(): ReactNode {
         <ChordMagicPanel tuningStrings={activeStrings} leftHanded={leftHanded} />
       )}
 
-      {/* Сверхкомпактный блок "Любимые аккорды" с делением по строям и чёрно-белой печатью A4 по 7 в ряд */}
-      <section className="p-3 rounded border border-border-subtle bg-bg-secondary space-y-4 print-bw-clean">
-        <div className="no-print flex items-center justify-between">
-          <h3 className="font-code text-xs font-bold text-accent-pink">
-            {t('chords_favorites_title')}
-          </h3>
-          {favorites.length > 0 && (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{t('chords_print_favorites')}</span>
-            </button>
-          )}
-        </div>
-
-        {favorites.length === 0 ? (
-          <p className="no-print font-code text-xs text-fg-muted py-3">
-            {t('chords_favorites_empty')}
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {favoritesByTuning.map((tuningSection) => (
-              <div key={tuningSection.tuningId} className="space-y-2.5">
-                <div className="font-code text-xs font-bold text-accent-cyan border-b border-border-subtle pb-1">
-                  {tuningSection.tuningTitle}
-                </div>
-
-                {tuningSection.groups.map((group) => (
-                  <div key={`${tuningSection.tuningId}-${group.title}`} className="space-y-1.5">
-                    <h4 className="font-code text-[11px] font-semibold text-fg-secondary">
-                      {group.title}
-                    </h4>
-                    <div className="flex flex-wrap gap-1.5 print-grid-a4">
-                      {group.items.map((fav) => {
-                        const pressed = fav.frets.filter((f) => f > 0);
-                        const maxF = pressed.length > 0 ? Math.max(...pressed) : 0;
-                        const minF = pressed.length > 0 ? Math.min(...pressed) : 0;
-                        const voicing: ChordVoicing = {
-                          frets: fav.frets,
-                          fingers: Array.of(0, 0, 0, 0) as unknown as readonly [
-                            number,
-                            number,
-                            number,
-                            number,
-                          ],
-                          baseFret: maxF <= 4 ? 1 : minF,
-                          barreFret: null,
-                          barreFromString: null,
-                          barreToString: null,
-                          score: 90,
-                        };
-
-                        return (
-                          <ChordDiagramSvg
-                            key={fav.id}
-                            symbol={fav.symbol}
-                            voicing={voicing}
-                            tuningStrings={tuningSection.stringsForTuning}
-                            overrideTuningId={fav.tuningId}
-                            leftHanded={leftHanded}
-                            ultraCompact
-                            showLike
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <div className={subMode === 'chart' ? 'no-print' : ''}>
+        <FavoriteChordsSection leftHanded={leftHanded} />
+      </div>
     </div>
   );
 }

@@ -7,6 +7,9 @@ export interface HighlightedFretNote {
   fret: number;
   label: string;
   isRoot?: boolean;
+  isOverlayTarget?: boolean;
+  isPlaying?: boolean;
+  isSamePitchInBox?: boolean;
 }
 
 interface LongFretboardSvgProps {
@@ -203,20 +206,44 @@ export function LongFretboardSvg({
             });
           })}
 
-        {/* Подсветка нот гамм и арпеджио */}
+        {/* Подсветка нот гамм и арпеджио с плавным затуханием при проигрывании */}
         {highlightedNotes.map((item) => {
           const rowIdx = stringRowOrder.indexOf(item.stringIndex);
           if (rowIdx < 0) return null;
           const y = topMargin + rowIdx * rowSpacing;
           const cx = getFretX(item.fret);
+          const baseFill = item.isRoot ? 'var(--accent-orange)' : 'var(--accent-cyan)';
+          const activeFill = item.isPlaying
+            ? 'var(--accent-green)'
+            : item.isSamePitchInBox
+              ? 'var(--accent-pink)'
+              : baseFill;
+
+          const strokeColor = item.isPlaying ? 'var(--fg-primary)' : 'none';
+          const strokeW = item.isPlaying ? 2.2 : 0;
 
           return (
             <g key={`hl-${item.stringIndex}-${item.fret}`}>
+              {item.isOverlayTarget && !item.isPlaying && (
+                <circle
+                  cx={cx}
+                  cy={y}
+                  r={14}
+                  fill="none"
+                  stroke="var(--accent-green)"
+                  strokeWidth={2}
+                />
+              )}
               <circle
                 cx={cx}
                 cy={y}
-                r={10.5}
-                fill={item.isRoot ? 'var(--accent-orange)' : 'var(--accent-cyan)'}
+                r={item.isPlaying ? 13 : 10.5}
+                fill={activeFill}
+                stroke={strokeColor}
+                strokeWidth={strokeW}
+                style={{
+                  transition: item.isSamePitchInBox || item.isPlaying ? 'none' : 'r 550ms ease-out',
+                }}
               />
               <text
                 x={cx}

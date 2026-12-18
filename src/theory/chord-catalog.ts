@@ -1,0 +1,127 @@
+import { ChordType } from '@tonaljs/tonal';
+import { generateChordVoicings, type VoicingSearchOptions } from './chord-generator';
+
+export interface ChordTypeOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * Основные кнопки типов аккордов в библиотеке (включая пауэр-аккорд 5).
+ */
+export const PRIMARY_CHORD_TYPES: readonly ChordTypeOption[] = Array.of(
+  { id: 'maj', label: 'Major' },
+  { id: 'm', label: 'm' },
+  { id: '5', label: '5' },
+  { id: '7', label: '7' },
+  { id: 'maj7', label: 'maj7' },
+  { id: 'm7', label: 'm7' },
+  { id: 'dim', label: 'dim' },
+  { id: 'aug', label: 'aug' },
+  { id: 'sus2', label: 'sus2' },
+  { id: 'sus4', label: 'sus4' },
+  { id: 'add9', label: 'add9' },
+  { id: '6', label: '6' },
+  { id: 'm6', label: 'm6' },
+  { id: '9', label: '9' },
+  { id: 'm7b5', label: 'm7b5' },
+);
+
+/**
+ * Популярные аккорды для вкладки «Таблица → Основные».
+ */
+export const BASIC_CHART_CHORDS: readonly string[] = Array.of(
+  'C',
+  'Cm',
+  'C7',
+  'Cmaj7',
+  'C6',
+  'Cadd9',
+  'Csus4',
+  'D',
+  'Dm',
+  'D7',
+  'Dm7',
+  'E',
+  'Em',
+  'E7',
+  'Em7',
+  'F',
+  'Fm',
+  'F7',
+  'Fmaj7',
+  'G',
+  'Gm',
+  'G7',
+  'Gm7',
+  'A',
+  'Am',
+  'A7',
+  'Am7',
+  'Bb',
+  'Bm',
+  'B7',
+  'Bm7b5',
+);
+
+/**
+ * Ходовые укулеле-аккорды (6, add9, sus, 9, пауэр-аккорды), часто играемые без квинты или тоники.
+ */
+export const UKULELE_CHART_CHORDS: readonly string[] = Array.of(
+  'C6',
+  'Am7',
+  'Cadd9',
+  'Csus4',
+  'C5',
+  'D6',
+  'D7',
+  'D9',
+  'Dsus2',
+  'D5',
+  'Em7',
+  'E7',
+  'E5',
+  'Fadd9',
+  'F6',
+  'Fmaj7',
+  'G6',
+  'Gadd9',
+  'Gsus4',
+  'G5',
+  'Am6',
+  'A6',
+  'A9',
+  'Asus4',
+  'Bb6',
+  'Bbmaj7',
+  'B7',
+  'Bm7',
+);
+
+/**
+ * Возвращает полный отсортированный список суффиксов аккордов из Tonal (quartal, m9, 7b9 и т.д.).
+ */
+export function getAllTonalChordSuffixes(): readonly string[] {
+  const unique = new Set<string>(Array.of('maj'));
+  for (const entry of ChordType.all()) {
+    const alias = entry.aliases.at(0);
+    if (alias && alias.trim().length > 0) {
+      unique.add(alias.trim());
+    }
+  }
+  return Array.from(unique).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Оставляет только суффиксы, для которых на укулеле есть хотя бы одна аппликатура.
+ */
+export function getPlayableChordSuffixes(
+  root: string,
+  tuningStrings: readonly [string, string, string, string],
+  options: VoicingSearchOptions = {},
+): string[] {
+  return getAllTonalChordSuffixes().filter((suf) => {
+    const sym = suf === 'maj' ? root : `${root}${suf}`;
+    return generateChordVoicings(sym, tuningStrings, 12, options).length > 0;
+  });
+}

@@ -2,6 +2,13 @@ import { Chord, Note } from '@tonaljs/tonal';
 import type { ChordVoicing } from '../types/music';
 import { getChromaAtFret } from './fretboard-math';
 
+export type VoicingOmissionMode = 'standard' | 'omit-fifth' | 'rootless' | 'muted-only' | 'all';
+
+export interface VoicingSearchOptions {
+  omissionMode?: VoicingOmissionMode;
+  allowMutedStrings?: boolean;
+}
+
 const voicingCache = new Map<string, ChordVoicing[]>();
 
 /**
@@ -54,7 +61,10 @@ function buildVoicingMetadata(
   score -= maxFret * 4;
   score -= (maxFret - minFret) * 6;
   const openCount = frets.filter((f) => f === 0).length;
+  const mutedCount = frets.filter((f) => f < 0).length;
   score += openCount * 5;
+  // Заглушенные струны идут после полноценных 4-струнных аппликатур
+  score -= mutedCount * 28;
   if (stringChromas.at(1) === rootChroma || stringChromas.at(0) === rootChroma) {
     score += 8;
   }
@@ -77,15 +87,22 @@ export function generateChordVoicings(
   chordSymbol: string,
   tuningStrings: readonly [string, string, string, string],
   maxFretLimit = 12,
+  options: VoicingSearchOptions = {},
 ): ChordVoicing[] {
-  const cacheKey = `${chordSymbol}|${tuningStrings.join('-')}|${maxFretLimit}`;
+  const omissionMode: VoicingOmissionMode = options.omissionMode ?? 'standard';
+  const allowMutedStrings =
+    omissionMode === 'muted-only' ? true : (options.allowMutedStrings ?? false);
+  const cacheKey = `${chordSymbol}|${tuningStrings.join('-')}|${maxFretLimit}|${omissionMode}|${allowMutedStrings ? 1 : 0}`;
   const cached = voicingCache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
   const slashParts = chordSymbol.split('/');
-  const baseSymbol = slashParts.at(0) ?? chordSymbol;
+  const rawBaseSymbol = slashParts.at(0) ?? chordSymbol;
+  const baseSymbol = rawBaseSymbol
+    .replace(/m\((?:maj7|M7)\)/g, 'mMaj7')
+    .replace(/\((maj7|M7|add9|add4|add2|b9|#9|b5|#5|b13|#11)\)/g, '$1');
   const bassNoteName = slashParts.at(1) ?? null;
   const bassChroma = bassNoteName ? Note.chroma(bassNoteName) : undefined;
 
@@ -101,14 +118,17 @@ export function generateChordVoicings(
       targetChromas.add(chroma);
     }
   }
+  if (bassChroma !== undefined) {
+    targetChromas.add(bassChroma);
+  }
 
   const rootChroma = parsed.tonic ? (Note.chroma(parsed.tonic) ?? 0) : 0;
   const fifthNote = parsed.notes.find((_, idx) => parsed.intervals.at(idx) === '5P');
   const optionalFifthChroma = fifthNote ? Note.chroma(fifthNote) : undefined;
 
-  // Для каждой струны находим подходящие лады (0..maxFretLimit)
+  // Для каждой струны находим подходящие лады (0..maxFretLimit) и при необходимости глушение (-1)
   const candidateFretsPerString = tuningStrings.map((openNote) => {
-    const validFrets: number[] = [];
+    const validFrets: number[] = allowMutedStrings ? Array.of(-1) : [];
     for (let fret = 0; fret <= maxFretLimit; fret += 1) {
       const chroma = getChromaAtFret(openNote, fret);
       if (targetChromas.has(chroma)) {
@@ -135,28 +155,68 @@ export function generateChordVoicings(
             number,
             number,
           ];
+          const mutedCount = combo.filter((f) => f < 0).length;
+          if (omissionMode === 'muted-only' && mutedCount === 0) {
+            continue;
+          }
+          // Оставляем минимум 3 звучащие струны (или 2 для пауэр-аккорда)
+          const minSounding = targetChromas.size <= 2 ? 2 : 3;
+          if (4 - mutedCount < minSounding || mutedCount > 1) {
+            continue;
+          }
+
           const nonZero = combo.filter((f) => f > 0);
           if (nonZero.length > 0 && Math.max(...nonZero) - Math.min(...nonZero) > 3) {
             continue;
           }
 
-          const c0 = getChromaAtFret(tuningStrings[0], f0);
-          const c1 = getChromaAtFret(tuningStrings[1], f1);
-          const c2 = getChromaAtFret(tuningStrings[2], f2);
-          const c3 = getChromaAtFret(tuningStrings[3], f3);
-          const presentChromas = new Set(Array.of(c0, c1, c2, c3));
+          const c0 = f0 >= 0 ? getChromaAtFret(tuningStrings[0], f0) : -1;
+          const c1 = f1 >= 0 ? getChromaAtFret(tuningStrings[1], f1) : -1;
+          const c2 = f2 >= 0 ? getChromaAtFret(tuningStrings[2], f2) : -1;
+          const c3 = f3 >= 0 ? getChromaAtFret(tuningStrings[3], f3) : -1;
+          const presentChromas = new Set(Array.of(c0, c1, c2, c3).filter((c) => c >= 0));
 
-          if (!presentChromas.has(rootChroma)) {
+          if (omissionMode === 'rootless') {
+            // В режиме без тоники тоника должна отсутствовать, иначе форма дублирует стандартную
+            if (presentChromas.has(rootChroma)) continue;
+          } else if (omissionMode !== 'all' && !presentChromas.has(rootChroma)) {
             continue;
           }
+
+          if (omissionMode === 'omit-fifth') {
+            if (optionalFifthChroma === undefined || presentChromas.has(optionalFifthChroma)) {
+              continue;
+            }
+          }
+
           if (bassChroma !== undefined && !presentChromas.has(bassChroma)) {
             continue;
           }
 
-          // Проверяем наличие всех тонов аккорда (допускается пропуск чистой квинты для 4-звучий)
+          if (presentChromas.size < Math.min(3, targetChromas.size)) {
+            continue;
+          }
+
+          const isExtendedComplexChord = targetChromas.size >= 5;
           let allRequiredPresent = true;
           for (const reqChroma of targetChromas) {
-            if (!presentChromas.has(reqChroma) && reqChroma !== optionalFifthChroma) {
+            // Пропуск основного тона допустим только в аккордах из 4+ нот (септаккорды, секстаккорды, нонаккорды),
+            // иначе у 3-звучного трезвучия остаются всего 2 ноты (интервал, а не аккорд)
+            const canOmitRoot =
+              targetChromas.size >= 4 &&
+              (omissionMode === 'rootless' || omissionMode === 'all') &&
+              reqChroma === rootChroma;
+            const canOmitFifth =
+              reqChroma === optionalFifthChroma &&
+              (omissionMode === 'omit-fifth' || omissionMode === 'all' || targetChromas.size >= 4);
+            const canOmitTensionInExtended =
+              isExtendedComplexChord && presentChromas.size >= 3 && presentChromas.has(rootChroma);
+            if (
+              !presentChromas.has(reqChroma) &&
+              !canOmitRoot &&
+              !canOmitFifth &&
+              !canOmitTensionInExtended
+            ) {
               allRequiredPresent = false;
               break;
             }
@@ -177,7 +237,8 @@ export function generateChordVoicings(
   }
 
   results.sort((a, b) => b.score - a.score);
-  const topVoicings = results.slice(0, 12);
+  const limit = omissionMode === 'all' ? 36 : allowMutedStrings ? 24 : 12;
+  const topVoicings = results.slice(0, limit);
   voicingCache.set(cacheKey, topVoicings);
   return topVoicings;
 }

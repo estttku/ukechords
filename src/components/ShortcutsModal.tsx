@@ -1,5 +1,5 @@
 import { Keyboard, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 
@@ -14,6 +14,15 @@ interface ShortcutsModalProps {
 export function ShortcutsModal({ isOpen, onClose }: ShortcutsModalProps): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const { t } = createTranslator(locale);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
@@ -60,11 +69,11 @@ export function ShortcutsModal({ isOpen, onClose }: ShortcutsModalProps): ReactN
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4 sm:p-8 flex items-start justify-center"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded border border-border-strong bg-bg-secondary p-5 shadow-xl space-y-4 font-code text-xs"
+        className="my-auto w-full max-w-lg rounded border border-border-strong bg-bg-secondary p-5 shadow-xl space-y-4 font-code text-xs"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">

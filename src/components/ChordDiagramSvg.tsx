@@ -1,7 +1,10 @@
+import { Chord, Note } from '@tonaljs/tonal';
 import { Download, Heart } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useRef } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { useAppStore } from '../store/use-app-store';
+import { describeChordFullName } from '../theory/chord-substitutions';
+import { getChromaAtFret } from '../theory/fretboard-math';
 import type { ChordVoicing, TuningId } from '../types/music';
 
 interface ChordDiagramSvgProps {
@@ -12,6 +15,7 @@ interface ChordDiagramSvgProps {
   leftHanded?: boolean;
   compact?: boolean;
   ultraCompact?: boolean;
+  tightPrintLayout?: boolean;
   showLike?: boolean;
   showExportSvg?: boolean;
   highContrast?: boolean;
@@ -28,30 +32,63 @@ export function ChordDiagramSvg({
   leftHanded = false,
   compact = false,
   ultraCompact = false,
+  tightPrintLayout = false,
   showLike = true,
   showExportSvg = false,
   highContrast = false,
 }: ChordDiagramSvgProps): ReactNode {
+  const locale = useAppStore((s) => s.locale);
   const currentTuningId = useAppStore((s) => s.tuningId);
   const favorites = useAppStore((s) => s.favorites);
   const toggleFavoriteChord = useAppStore((s) => s.toggleFavoriteChord);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const fullChordTip = describeChordFullName(symbol, locale);
 
   const effectiveTuningId = overrideTuningId ?? currentTuningId;
   const favId = `${symbol}_${effectiveTuningId}_${voicing.frets.join('-')}`;
   const isFav = favorites.some((f) => f.id === favId);
 
-  const width = ultraCompact ? 90 : compact ? 114 : 148;
+  const isTightUltra = ultraCompact && tightPrintLayout;
+  const fretLabelDigits = voicing.baseFret > 1 ? String(voicing.baseFret).length : 0;
+  const padLeft = isTightUltra
+    ? fretLabelDigits >= 2
+      ? 20
+      : fretLabelDigits === 1
+        ? 14
+        : 5
+    : ultraCompact
+      ? 22
+      : compact
+        ? 24
+        : 30;
+  const padRight = isTightUltra ? 5 : padLeft;
+  const gridWidth = isTightUltra ? 36 : ultraCompact ? 50 : compact ? 68 : 90;
+  const width = isTightUltra
+    ? padLeft + gridWidth + padRight
+    : ultraCompact
+      ? 90
+      : compact
+        ? 114
+        : 148;
   const height = ultraCompact ? 106 : compact ? 142 : 182;
-  const padLeft = ultraCompact ? 22 : compact ? 24 : 30;
   const padTop = ultraCompact ? 20 : compact ? 28 : 36;
-  const gridWidth = ultraCompact ? 50 : compact ? 68 : 90;
   const gridHeight = ultraCompact ? 68 : compact ? 88 : 116;
   const fretCount = 4;
 
   const stringSpacing = gridWidth / 3;
   const fretSpacing = gridHeight / fretCount;
   const displayOrder = leftHanded ? Array.of(3, 2, 1, 0) : Array.of(0, 1, 2, 3);
+
+  const baseSymbol = (symbol.split('/').at(0) ?? symbol)
+    .replace(/m\((?:maj7|M7)\)/g, 'mMaj7')
+    .replace(/\((maj7|M7|add9|add4|add2|b9|#9|b5|#5|b13|#11)\)/g, '$1');
+  const parsedTonic = Chord.get(baseSymbol).tonic;
+  const rootChroma = parsedTonic ? Note.chroma(parsedTonic) : undefined;
+  const isStringRoot = (stringIdx: number, fret: number): boolean => {
+    if (rootChroma === undefined || fret < 0) return false;
+    const openNote = tuningStrings[stringIdx] ?? 'C4';
+    return getChromaAtFret(openNote, fret) === rootChroma;
+  };
 
   const handlePlay = (): void => {
     void ukuleleSynth.playChordVoicing(voicing.frets, tuningStrings, 'down', 0.025);
@@ -137,7 +174,7 @@ export function ChordDiagramSvg({
       onKeyDown={(e) => {
         if (e.key === 'Enter') handlePlay();
       }}
-      title={`Play ${symbol}`}
+      data-tip={fullChordTip}
       className={`group relative inline-flex flex-col items-center rounded border cursor-pointer select-none print-bw-clean ${
         highContrast
           ? 'border-white/40 bg-[#000000] text-[#ffffff] hover:border-white'
@@ -182,9 +219,9 @@ export function ChordDiagramSvg({
       )}
 
       <span
-        className={`font-code font-bold print-chord-diagram-title ${
+        className={`font-code font-bold leading-none print-chord-diagram-title ${
           highContrast ? 'text-[#ffffff]' : 'text-accent-cyan group-hover:text-accent-purple'
-        } ${ultraCompact ? 'text-[11px] mb-0' : 'text-xs sm:text-sm mb-0.5'}`}
+        } ${ultraCompact ? 'text-[11px] mb-0' : compact ? 'text-xs sm:text-sm -mb-2' : 'text-xs sm:text-sm -mb-3'}`}
       >
         {symbol}
       </span>
@@ -196,7 +233,6 @@ export function ChordDiagramSvg({
         viewBox={`0 0 ${width} ${height}`}
         className="overflow-visible"
       >
-        <title>{symbol}</title>
         {/* Заголовок аккорда внутри самого SVG для автономного скачивания */}
         <text
           x={padLeft + gridWidth / 2}
@@ -211,16 +247,31 @@ export function ChordDiagramSvg({
           {symbol}
         </text>
 
-        {voicing.baseFret > 1 && (
-          <text
-            x={padLeft - 5}
-            y={padTop + fretSpacing * 0.65}
-            textAnchor="end"
-            className="fill-accent-orange font-code text-[9px] font-bold"
-          >
-            {voicing.baseFret}fr
-          </text>
-        )}
+        {voicing.baseFret > 1 &&
+          (() => {
+            const leftmostStringIdx = displayOrder.at(0) ?? 0;
+            const hasLeftmostDot = voicing.frets[leftmostStringIdx] === voicing.baseFret;
+            const hasLeftmostBarre =
+              voicing.barreFret === voicing.baseFret &&
+              voicing.barreFromString !== null &&
+              voicing.barreToString !== null &&
+              (displayOrder.indexOf(voicing.barreFromString) === 0 ||
+                displayOrder.indexOf(voicing.barreToString) === 0);
+            const dotRadius = isTightUltra ? 4.8 : ultraCompact ? 5 : compact ? 6.8 : 8.5;
+            const fretLabelOffset =
+              hasLeftmostDot || hasLeftmostBarre ? Math.round(dotRadius + 2) : 4;
+
+            return (
+              <text
+                x={padLeft - fretLabelOffset}
+                y={padTop + fretSpacing * 0.65}
+                textAnchor="end"
+                className="fill-accent-orange font-code text-[9px] font-bold print-base-fret"
+              >
+                {voicing.baseFret}
+              </text>
+            );
+          })()}
 
         <line
           x1={padLeft}
@@ -263,20 +314,25 @@ export function ChordDiagramSvg({
                   cx={x}
                   cy={padTop - 6}
                   r={2.6}
-                  fill="none"
-                  stroke="var(--accent-green)"
+                  fill={isStringRoot(actualStringIdx, 0) ? 'var(--accent-orange)' : 'none'}
+                  stroke={
+                    isStringRoot(actualStringIdx, 0)
+                      ? 'var(--accent-orange)'
+                      : 'var(--accent-green)'
+                  }
                   strokeWidth={1.3}
                 />
               )}
               {fret < 0 && (
-                <text
-                  x={x}
-                  y={padTop - 4}
-                  textAnchor="middle"
-                  className="fill-accent-red font-code text-[9px] font-bold"
+                <g
+                  stroke="var(--accent-red)"
+                  strokeWidth={1.35}
+                  strokeLinecap="round"
+                  opacity={0.75}
                 >
-                  ×
-                </text>
+                  <line x1={x - 2.6} y1={padTop - 8.6} x2={x + 2.6} y2={padTop - 3.4} />
+                  <line x1={x + 2.6} y1={padTop - 8.6} x2={x - 2.6} y2={padTop - 3.4} />
+                </g>
               )}
               <text
                 x={x}
@@ -300,7 +356,7 @@ export function ChordDiagramSvg({
             const maxX = getStringX(Math.max(visFrom, visTo));
             const relFret = voicing.barreFret - voicing.baseFret + 1;
             const cy = padTop + (relFret - 0.5) * fretSpacing;
-            const r = ultraCompact ? 5 : compact ? 6.8 : 8.5;
+            const r = isTightUltra ? 4.8 : ultraCompact ? 5 : compact ? 6.8 : 8.5;
 
             return (
               <rect
@@ -326,11 +382,50 @@ export function ChordDiagramSvg({
           const y = padTop + (relFret - 0.5) * fretSpacing;
           const finger = voicing.fingers[actualStringIdx] ?? 0;
           const isBarreNote = voicing.barreFret === fret;
-          const r = ultraCompact ? 5 : compact ? 6.8 : 8.5;
+          const isRootDot = isStringRoot(actualStringIdx, fret);
+          const r = isTightUltra ? 4.8 : ultraCompact ? 5 : compact ? 6.8 : 8.5;
 
           return (
             <g key={`dot-${actualStringIdx}`}>
-              {!isBarreNote && <circle cx={x} cy={y} r={r} fill="var(--accent-cyan)" />}
+              {isBarreNote && isRootDot ? (
+                <g style={{ transformOrigin: `${x}px ${y}px` }} className="print-barre-root-group">
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={r + 1.5}
+                    fill="none"
+                    stroke="none"
+                    className="print-barre-root-outer"
+                  />
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={r}
+                    fill="none"
+                    stroke="none"
+                    className="print-barre-root-white"
+                  />
+                  <circle cx={x} cy={y} r={r - 1.3} fill="var(--accent-orange)" />
+                </g>
+              ) : (
+                !isBarreNote && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={r}
+                    fill={isRootDot ? 'var(--accent-orange)' : 'var(--accent-cyan)'}
+                  />
+                )
+              )}
+              {!isRootDot && (
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={ultraCompact ? 2.7 : 3.6}
+                  fill="transparent"
+                  className="print-nonroot-inner-dot"
+                />
+              )}
               {!ultraCompact && finger > 0 && (
                 <text
                   x={x}

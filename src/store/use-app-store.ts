@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { SupportedLocale } from '../i18n';
+import { normalizeChordProTagsSyntax } from '../theory/chordpro-tags';
 import type {
   AiMidiGenerationItem,
+  AnalysisHistoryItem,
+  CustomDegreeProgressionItem,
   CustomPickPatternItem,
+  CustomScaleItem,
   CustomStrumPatternItem,
   FavoriteChordItem,
   FavoriteProgressionItem,
@@ -28,6 +32,16 @@ export interface AppState {
   leftHanded: boolean;
   bpm: number;
   uiFontScale: number;
+  viewerLyricFontSize: number;
+  viewerScrollSpeed: number;
+  viewerHighContrast: boolean;
+  viewerUppercaseLyrics: boolean;
+  viewerAuthorZebraLines: boolean;
+  viewerPartyZebraLines: boolean;
+  viewerAuthorBarGrid: boolean;
+  viewerPartyBarGrid: boolean;
+  viewerAuthorVerseBlocks: boolean;
+  viewerPartyVerseBlocks: boolean;
   noiseThreshold: number;
   trainerStats: TrainerStatPoint[];
   jamMetronomeSound: boolean;
@@ -38,20 +52,45 @@ export interface AppState {
   dismissedPwaHint: boolean;
   dismissedAiPpTip: boolean;
   dismissedAiPreviewHint: boolean;
+  collapsedAnalyzerGuide: boolean;
+  collapsedChordsGuide: boolean;
+  collapsedScalesGuide: boolean;
+  collapsedKeysGuide: boolean;
+  dismissedTipOfTheDay: boolean;
+  seenChangelogVersion: string;
   customStrums: CustomStrumPatternItem[];
   customPicks: CustomPickPatternItem[];
+  customDegreeProgressions: CustomDegreeProgressionItem[];
+  customScales: CustomScaleItem[];
   progressionInput: string;
   lastAnalysis: ProgressionAnalysisResult | null;
-  history: ProgressionAnalysisResult[];
+  history: AnalysisHistoryItem[];
   localSheets: LocalSheetItem[];
   activeSheetId: string | null;
   favorites: FavoriteChordItem[];
   favoriteProgressions: FavoriteProgressionItem[];
   selectedChordRoot: string;
   selectedChordType: string;
+  selectedScaleRoot: string;
+  selectedScaleName: string;
+  selectedKeyTonic: string;
+  selectedKeyMode: 'major' | 'minor';
+  selectedMajorCadenceId: string;
+  selectedMinorCadenceId: string;
+  chartCustomVoicings: Record<string, string>;
   aiGenerations: AiMidiGenerationItem[];
 
   setUiFontScale: (val: number) => void;
+  setViewerLyricFontSize: (val: number) => void;
+  setViewerScrollSpeed: (val: number) => void;
+  setViewerHighContrast: (val: boolean) => void;
+  setViewerUppercaseLyrics: (val: boolean) => void;
+  setViewerAuthorZebraLines: (val: boolean) => void;
+  setViewerPartyZebraLines: (val: boolean) => void;
+  setViewerAuthorBarGrid: (val: boolean) => void;
+  setViewerPartyBarGrid: (val: boolean) => void;
+  setViewerAuthorVerseBlocks: (val: boolean) => void;
+  setViewerPartyVerseBlocks: (val: boolean) => void;
   addAiGeneration: (item: AiMidiGenerationItem) => void;
   deleteAiGeneration: (id: string) => void;
   clearAiGenerations: () => void;
@@ -66,10 +105,20 @@ export interface AppState {
   dismissPwaHint: () => void;
   dismissAiPpTip: () => void;
   dismissAiPreviewHint: () => void;
+  toggleAnalyzerGuide: () => void;
+  toggleChordsGuide: () => void;
+  toggleScalesGuide: () => void;
+  toggleKeysGuide: () => void;
+  setDismissedTipOfTheDay: (val: boolean) => void;
+  setSeenChangelogVersion: (ver: string) => void;
   addCustomStrum: (item: CustomStrumPatternItem) => void;
   removeCustomStrum: (id: string) => void;
   addCustomPick: (item: CustomPickPatternItem) => void;
   removeCustomPick: (id: string) => void;
+  addCustomDegreeProgression: (item: CustomDegreeProgressionItem) => void;
+  removeCustomDegreeProgression: (id: string) => void;
+  addCustomScale: (item: CustomScaleItem) => void;
+  removeCustomScale: (id: string) => void;
   setHasHydrated: (hydrated: boolean) => void;
   setActiveTab: (tab: ModuleTab) => void;
   setTheme: (theme: ThemeMode) => void;
@@ -91,8 +140,144 @@ export interface AppState {
   removeFavoriteProgression: (id: string) => void;
   renameFavoriteProgression: (id: string, newTitle: string) => void;
   setSelectedChord: (root: string, type: string) => void;
+  setSelectedScale: (root: string, scaleName: string) => void;
+  setSelectedKeyTonic: (tonic: string) => void;
+  setSelectedKeyMode: (mode: 'major' | 'minor') => void;
+  setSelectedMajorCadenceId: (id: string) => void;
+  setSelectedMinorCadenceId: (id: string) => void;
+  setChartCustomVoicing: (key: string, fretsKey: string) => void;
   restoreFromBackup: (data: Record<string, unknown>) => void;
   getActiveStrings: () => readonly [string, string, string, string];
+}
+
+function clampFiniteNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/**
+ * Проверяет типы и границы настроек чтения в «Партитурах» и масштаба интерфейса.
+ */
+function sanitizePersistedSettings(
+  incoming: Record<string, unknown>,
+  fallback: Pick<
+    AppState,
+    | 'uiFontScale'
+    | 'viewerLyricFontSize'
+    | 'viewerScrollSpeed'
+    | 'viewerHighContrast'
+    | 'viewerUppercaseLyrics'
+    | 'viewerAuthorZebraLines'
+    | 'viewerPartyZebraLines'
+    | 'viewerAuthorBarGrid'
+    | 'viewerPartyBarGrid'
+    | 'viewerAuthorVerseBlocks'
+    | 'viewerPartyVerseBlocks'
+  >,
+): Pick<
+  AppState,
+  | 'uiFontScale'
+  | 'viewerLyricFontSize'
+  | 'viewerScrollSpeed'
+  | 'viewerHighContrast'
+  | 'viewerUppercaseLyrics'
+  | 'viewerAuthorZebraLines'
+  | 'viewerPartyZebraLines'
+  | 'viewerAuthorBarGrid'
+  | 'viewerPartyBarGrid'
+  | 'viewerAuthorVerseBlocks'
+  | 'viewerPartyVerseBlocks'
+> {
+  return {
+    uiFontScale: clampFiniteNumber(incoming.uiFontScale, 85, 125, fallback.uiFontScale),
+    viewerLyricFontSize: clampFiniteNumber(
+      incoming.viewerLyricFontSize,
+      12,
+      26,
+      fallback.viewerLyricFontSize,
+    ),
+    viewerScrollSpeed: clampFiniteNumber(
+      incoming.viewerScrollSpeed,
+      1,
+      10,
+      fallback.viewerScrollSpeed,
+    ),
+    viewerHighContrast:
+      typeof incoming.viewerHighContrast === 'boolean'
+        ? incoming.viewerHighContrast
+        : fallback.viewerHighContrast,
+    viewerUppercaseLyrics:
+      typeof incoming.viewerUppercaseLyrics === 'boolean'
+        ? incoming.viewerUppercaseLyrics
+        : fallback.viewerUppercaseLyrics,
+    viewerAuthorZebraLines:
+      typeof incoming.viewerAuthorZebraLines === 'boolean'
+        ? incoming.viewerAuthorZebraLines
+        : fallback.viewerAuthorZebraLines,
+    viewerPartyZebraLines:
+      typeof incoming.viewerPartyZebraLines === 'boolean'
+        ? incoming.viewerPartyZebraLines
+        : fallback.viewerPartyZebraLines,
+    viewerAuthorBarGrid:
+      typeof incoming.viewerAuthorBarGrid === 'boolean'
+        ? incoming.viewerAuthorBarGrid
+        : fallback.viewerAuthorBarGrid,
+    viewerPartyBarGrid:
+      typeof incoming.viewerPartyBarGrid === 'boolean'
+        ? incoming.viewerPartyBarGrid
+        : fallback.viewerPartyBarGrid,
+    viewerAuthorVerseBlocks:
+      typeof incoming.viewerAuthorVerseBlocks === 'boolean'
+        ? incoming.viewerAuthorVerseBlocks
+        : fallback.viewerAuthorVerseBlocks,
+    viewerPartyVerseBlocks:
+      typeof incoming.viewerPartyVerseBlocks === 'boolean'
+        ? incoming.viewerPartyVerseBlocks
+        : fallback.viewerPartyVerseBlocks,
+  };
+}
+
+/**
+ * Приводит старый (полный) и новый формат элемента history к компактному виду.
+ */
+function normalizeHistoryItems(raw: unknown): AnalysisHistoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const result: AnalysisHistoryItem[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+
+    let progression = '';
+    if (typeof obj.progression === 'string') {
+      progression = obj.progression.trim();
+    } else if (Array.isArray(obj.chords)) {
+      progression = obj.chords
+        .map((c) =>
+          c &&
+          typeof c === 'object' &&
+          typeof (c as Record<string, unknown>).normalizedSymbol === 'string'
+            ? String((c as Record<string, unknown>).normalizedSymbol)
+            : '',
+        )
+        .filter(Boolean)
+        .join(' ');
+    }
+
+    if (!progression || seen.has(progression)) continue;
+    seen.add(progression);
+
+    result.push({
+      progression,
+      detectedKey: typeof obj.detectedKey === 'string' ? obj.detectedKey : '',
+      timestamp: typeof obj.timestamp === 'number' ? obj.timestamp : Date.now(),
+    });
+  }
+
+  return result.slice(0, 20);
 }
 
 /**
@@ -122,7 +307,9 @@ export const useAppStore = create<AppState>()(
       activeTab: 'dashboard',
       theme: 'dark',
       locale:
-        typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('ru')
+        typeof navigator !== 'undefined' &&
+        typeof navigator.language === 'string' &&
+        navigator.language.toLowerCase().startsWith('ru')
           ? 'ru'
           : 'en',
       tuningId: 'high-g',
@@ -135,6 +322,16 @@ export const useAppStore = create<AppState>()(
       leftHanded: false,
       bpm: 110,
       uiFontScale: 100,
+      viewerLyricFontSize: 14,
+      viewerScrollSpeed: 3,
+      viewerHighContrast: false,
+      viewerUppercaseLyrics: false,
+      viewerAuthorZebraLines: false,
+      viewerPartyZebraLines: true,
+      viewerAuthorBarGrid: false,
+      viewerPartyBarGrid: false,
+      viewerAuthorVerseBlocks: false,
+      viewerPartyVerseBlocks: false,
       noiseThreshold: 4,
       trainerStats: [],
       jamMetronomeSound: true,
@@ -145,8 +342,16 @@ export const useAppStore = create<AppState>()(
       dismissedPwaHint: false,
       dismissedAiPpTip: false,
       dismissedAiPreviewHint: false,
+      collapsedAnalyzerGuide: true,
+      collapsedChordsGuide: true,
+      collapsedScalesGuide: true,
+      collapsedKeysGuide: true,
+      dismissedTipOfTheDay: false,
+      seenChangelogVersion: '',
       customStrums: [],
       customPicks: [],
+      customDegreeProgressions: [],
+      customScales: [],
       progressionInput: 'F A# C7 Dm',
       lastAnalysis: null,
       history: [],
@@ -156,6 +361,13 @@ export const useAppStore = create<AppState>()(
       favoriteProgressions: [],
       selectedChordRoot: 'C',
       selectedChordType: 'maj',
+      selectedScaleRoot: 'C',
+      selectedScaleName: 'major',
+      selectedKeyTonic: 'C',
+      selectedKeyMode: 'major',
+      selectedMajorCadenceId: 'pop',
+      selectedMinorCadenceId: 'andalusian',
+      chartCustomVoicings: {},
       aiGenerations: [],
 
       setHasHydrated: (hydrated) => set({ hasHydrated: hydrated }),
@@ -168,7 +380,12 @@ export const useAppStore = create<AppState>()(
           aiGenerations: state.aiGenerations.filter((g) => g.id !== id),
         })),
       clearAiGenerations: () => set({ aiGenerations: [] }),
-      setActiveTab: (activeTab) => set({ activeTab }),
+      setActiveTab: (activeTab) => {
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+        set({ activeTab });
+      },
       setTheme: (theme) => {
         applyThemeToDom(theme);
         set({ theme });
@@ -183,6 +400,18 @@ export const useAppStore = create<AppState>()(
         applyUiFontScale(clamped);
         set({ uiFontScale: clamped });
       },
+      setViewerLyricFontSize: (val) =>
+        set({ viewerLyricFontSize: Math.min(26, Math.max(12, Math.round(val))) }),
+      setViewerScrollSpeed: (val) =>
+        set({ viewerScrollSpeed: Math.min(10, Math.max(1, Math.round(val))) }),
+      setViewerHighContrast: (viewerHighContrast) => set({ viewerHighContrast }),
+      setViewerUppercaseLyrics: (viewerUppercaseLyrics) => set({ viewerUppercaseLyrics }),
+      setViewerAuthorZebraLines: (viewerAuthorZebraLines) => set({ viewerAuthorZebraLines }),
+      setViewerPartyZebraLines: (viewerPartyZebraLines) => set({ viewerPartyZebraLines }),
+      setViewerAuthorBarGrid: (viewerAuthorBarGrid) => set({ viewerAuthorBarGrid }),
+      setViewerPartyBarGrid: (viewerPartyBarGrid) => set({ viewerPartyBarGrid }),
+      setViewerAuthorVerseBlocks: (viewerAuthorVerseBlocks) => set({ viewerAuthorVerseBlocks }),
+      setViewerPartyVerseBlocks: (viewerPartyVerseBlocks) => set({ viewerPartyVerseBlocks }),
       addTrainerStat: (item) =>
         set((state) => ({
           trainerStats: Array.of(...state.trainerStats.slice(-49), item),
@@ -198,6 +427,13 @@ export const useAppStore = create<AppState>()(
       dismissPwaHint: () => set({ dismissedPwaHint: true }),
       dismissAiPpTip: () => set({ dismissedAiPpTip: true }),
       dismissAiPreviewHint: () => set({ dismissedAiPreviewHint: true }),
+      toggleAnalyzerGuide: () =>
+        set((s) => ({ collapsedAnalyzerGuide: !s.collapsedAnalyzerGuide })),
+      toggleChordsGuide: () => set((s) => ({ collapsedChordsGuide: !s.collapsedChordsGuide })),
+      toggleScalesGuide: () => set((s) => ({ collapsedScalesGuide: !s.collapsedScalesGuide })),
+      toggleKeysGuide: () => set((s) => ({ collapsedKeysGuide: !s.collapsedKeysGuide })),
+      setDismissedTipOfTheDay: (dismissedTipOfTheDay) => set({ dismissedTipOfTheDay }),
+      setSeenChangelogVersion: (seenChangelogVersion) => set({ seenChangelogVersion }),
       addCustomStrum: (item) =>
         set((state) => ({
           customStrums: Array.of(item, ...state.customStrums.filter((s) => s.name !== item.name)),
@@ -210,17 +446,45 @@ export const useAppStore = create<AppState>()(
         })),
       removeCustomPick: (id) =>
         set((state) => ({ customPicks: state.customPicks.filter((p) => p.id !== id) })),
+      addCustomDegreeProgression: (item) =>
+        set((state) => ({
+          customDegreeProgressions: Array.of(
+            item,
+            ...state.customDegreeProgressions.filter((p) => p.name !== item.name),
+          ),
+        })),
+      removeCustomDegreeProgression: (id) =>
+        set((state) => ({
+          customDegreeProgressions: state.customDegreeProgressions.filter((p) => p.id !== id),
+        })),
+      addCustomScale: (item) =>
+        set((state) => ({
+          customScales: Array.of(item, ...state.customScales.filter((s) => s.name !== item.name)),
+        })),
+      removeCustomScale: (id) =>
+        set((state) => ({
+          customScales: state.customScales.filter((s) => s.id !== id),
+        })),
       setProgressionInput: (progressionInput) => set({ progressionInput }),
 
       saveAnalysisResult: (result) =>
         set((state) => {
-          const signature = result.chords.map((c) => c.normalizedSymbol).join(' ');
-          const deduped = state.history.filter(
-            (item) => item.chords.map((c) => c.normalizedSymbol).join(' ') !== signature,
-          );
+          const progression = result.chords
+            .map((c) => c.normalizedSymbol)
+            .join(' ')
+            .trim();
+          if (!progression) {
+            return { lastAnalysis: result };
+          }
+          const entry: AnalysisHistoryItem = {
+            progression,
+            detectedKey: result.detectedKey,
+            timestamp: result.timestamp,
+          };
+          const deduped = state.history.filter((item) => item.progression !== progression);
           return {
             lastAnalysis: result,
-            history: Array.of(result, ...deduped.slice(0, 19)),
+            history: Array.of(entry, ...deduped.slice(0, 19)),
           };
         }),
 
@@ -235,8 +499,16 @@ export const useAppStore = create<AppState>()(
 
       importLocalSheetsBatch: (sheets) =>
         set((state) => {
-          const existingTitles = new Set(state.localSheets.map((s) => s.title));
-          const uniqueNew = sheets.filter((s) => !existingTitles.has(s.title));
+          const normalizedIncoming = sheets.map((s) => ({
+            ...s,
+            content: normalizeChordProTagsSyntax(s.content),
+          }));
+          const existingSignatures = new Set(
+            state.localSheets.map((s) => `${s.title.trim()}::${s.content.trim()}`),
+          );
+          const uniqueNew = normalizedIncoming.filter(
+            (s) => !existingSignatures.has(`${s.title.trim()}::${s.content.trim()}`),
+          );
           return {
             localSheets: Array.of(...uniqueNew, ...state.localSheets),
           };
@@ -298,12 +570,46 @@ export const useAppStore = create<AppState>()(
       setSelectedChord: (selectedChordRoot, selectedChordType) =>
         set({ selectedChordRoot, selectedChordType }),
 
+      setSelectedScale: (selectedScaleRoot, selectedScaleName) =>
+        set({ selectedScaleRoot, selectedScaleName }),
+
+      setSelectedKeyTonic: (selectedKeyTonic) => set({ selectedKeyTonic }),
+
+      setSelectedKeyMode: (selectedKeyMode) => set({ selectedKeyMode }),
+
+      setSelectedMajorCadenceId: (selectedMajorCadenceId) => set({ selectedMajorCadenceId }),
+
+      setSelectedMinorCadenceId: (selectedMinorCadenceId) => set({ selectedMinorCadenceId }),
+
+      setChartCustomVoicing: (key, fretsKey) =>
+        set((state) => ({
+          chartCustomVoicings: { ...state.chartCustomVoicings, [key]: fretsKey },
+        })),
+
       restoreFromBackup: (data) =>
         set((state) => {
           const nextTheme =
             data.theme === 'light' || data.theme === 'dark' ? data.theme : state.theme;
+          const safeSettings = sanitizePersistedSettings(data, state);
           applyThemeToDom(nextTheme);
-          return { ...state, ...data, theme: nextTheme };
+          applyUiFontScale(safeSettings.uiFontScale);
+          const nextHistory =
+            'history' in data ? normalizeHistoryItems(data.history) : state.history;
+          const rawSheets = Array.isArray(data.localSheets)
+            ? (data.localSheets as LocalSheetItem[])
+            : state.localSheets;
+          const nextSheets = rawSheets.map((s) => ({
+            ...s,
+            content: normalizeChordProTagsSyntax(s.content),
+          }));
+          return {
+            ...state,
+            ...data,
+            ...safeSettings,
+            theme: nextTheme,
+            history: nextHistory,
+            localSheets: nextSheets,
+          };
         }),
 
       getActiveStrings: () => {
@@ -315,6 +621,26 @@ export const useAppStore = create<AppState>()(
     {
       name: 'ukechords-workspace-v1',
       storage: createJSONStorage(() => indexedDbStateStorage),
+      merge: (persistedState, currentState) => {
+        const incoming = (
+          persistedState && typeof persistedState === 'object' ? persistedState : {}
+        ) as Record<string, unknown>;
+        const safeSettings = sanitizePersistedSettings(incoming, currentState);
+        const incomingSheets = Array.isArray(incoming.localSheets)
+          ? (incoming.localSheets as LocalSheetItem[]).map((s) => ({
+              ...s,
+              content: normalizeChordProTagsSyntax(s.content),
+            }))
+          : currentState.localSheets;
+        return {
+          ...currentState,
+          ...(incoming as Partial<AppState>),
+          ...safeSettings,
+          localSheets: incomingSheets,
+          history:
+            'history' in incoming ? normalizeHistoryItems(incoming.history) : currentState.history,
+        };
+      },
       onRehydrateStorage: () => (state) => {
         if (state) {
           applyThemeToDom(state.theme);

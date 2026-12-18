@@ -53,6 +53,19 @@ export const TomlCustomPickSchema = z.object({
     .max(16),
 });
 
+export const TomlCustomDegreeProgSchema = z.object({
+  name: z.string().min(1).max(80),
+  numerals: z.array(z.string().min(1).max(16)).min(1).max(16),
+  description: z.string().max(400).optional(),
+  mode: z.enum(['major', 'minor']).optional(),
+});
+
+export const TomlCustomScaleSchema = z.object({
+  name: z.string().min(1).max(80),
+  intervals: z.array(z.string().min(1).max(12)).min(2).max(16),
+  description: z.string().max(400).optional(),
+});
+
 export const UkePresetSchema = z.object({
   version: z.literal(1),
   title: z.string().min(1).max(80),
@@ -63,6 +76,8 @@ export const UkePresetSchema = z.object({
   favoriteProgressions: z.array(TomlFavoriteProgressionSchema).optional(),
   customStrums: z.array(TomlCustomStrumSchema).optional(),
   customPicks: z.array(TomlCustomPickSchema).optional(),
+  customDegreeProgressions: z.array(TomlCustomDegreeProgSchema).optional(),
+  customScales: z.array(TomlCustomScaleSchema).optional(),
 });
 
 export type UkePresetData = z.infer<typeof UkePresetSchema>;
@@ -101,6 +116,33 @@ export function serializePresetToToml(data: UkePresetData): string {
         Array.isArray(step) ? Array.from(step) : step,
       ),
     }));
+  }
+  if (validated.customDegreeProgressions !== undefined) {
+    payload.customDegreeProgressions = validated.customDegreeProgressions.map((cp) => {
+      const entry: Record<string, unknown> = {
+        name: cp.name,
+        numerals: Array.from(cp.numerals),
+      };
+      if (cp.description && cp.description.trim().length > 0) {
+        entry.description = cp.description.trim();
+      }
+      if (cp.mode !== undefined) {
+        entry.mode = cp.mode;
+      }
+      return entry;
+    });
+  }
+  if (validated.customScales !== undefined) {
+    payload.customScales = validated.customScales.map((cs) => {
+      const entry: Record<string, unknown> = {
+        name: cs.name,
+        intervals: Array.from(cs.intervals),
+      };
+      if (cs.description && cs.description.trim().length > 0) {
+        entry.description = cs.description.trim();
+      }
+      return entry;
+    });
   }
   return stringifyToml(payload);
 }

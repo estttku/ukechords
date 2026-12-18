@@ -1,9 +1,13 @@
 import { Key } from '@tonaljs/tonal';
-import { ArrowRight, Volume2 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { ArrowRight, CircleDot, Play, Plus, Trash2, Volume2 } from 'lucide-react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
 import { CircleOfFifthsSvg } from '../components/CircleOfFifthsSvg';
+import { ModuleGuideBanner } from '../components/ModuleGuideBanner';
+import { type DropdownOptionItem, SearchableDropdown } from '../components/SearchableDropdown';
+import { VoicingBadgesLine } from '../components/VoicingBadgesLine';
+import { ALL_DEGREE_CADENCES } from '../data/famous-progressions';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
@@ -12,76 +16,59 @@ import { getStandardTunings } from '../utils/preset-toml';
 
 const KEY_TONICS = Array.of('C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db');
 
-const DEGREE_CADENCES = Array.of(
-  { id: 'pop', label: 'Pop Axis (I - V - vi - IV)', numerals: Array.of('I', 'V', 'vi', 'IV') },
-  {
-    id: 'jazz',
-    label: 'Jazz Turnaround (ii7 - V7 - Imaj7)',
-    numerals: Array.of('ii7', 'V7', 'Imaj7'),
-  },
-  { id: '50s', label: '50s Doo-Wop (I - vi - IV - V)', numerals: Array.of('I', 'vi', 'IV', 'V') },
-  {
-    id: 'andalusian',
-    label: 'Andalusian Cadence (vi - V - IV - III)',
-    numerals: Array.of('vi', 'V', 'IV', 'III'),
-  },
-  {
-    id: 'canon',
-    label: 'Pachelbel Canon (I - V - vi - iii - IV - I - IV - V)',
-    numerals: Array.of('I', 'V', 'vi', 'iii', 'IV', 'I', 'IV', 'V'),
-  },
-  {
-    id: 'circle',
-    label: 'Circle Progression (vi - ii - V - I)',
-    numerals: Array.of('vi', 'ii', 'V', 'I'),
-  },
-  {
-    id: 'blues',
-    label: 'Quick Blues (I7 - IV7 - I7 - V7)',
-    numerals: Array.of('I7', 'IV7', 'I7', 'V7'),
-  },
-  {
-    id: 'royal',
-    label: 'Royal Road (IVmaj7 - V7 - iii7 - vi)',
-    numerals: Array.of('IVmaj7', 'V7', 'iii7', 'vi'),
-  },
-  {
-    id: 'passamezzo',
-    label: 'Passamezzo Moderno / Folk (I - IV - I - V)',
-    numerals: Array.of('I', 'IV', 'I', 'V'),
-  },
-  {
-    id: 'rhythm-changes',
-    label: 'Rhythm Changes A-Section (I - vi - ii - V)',
-    numerals: Array.of('I', 'vi', 'ii', 'V'),
-  },
-  {
-    id: 'andalusian-dominant',
-    label: 'Andalusian Dominant (vi - V - IV - III7)',
-    numerals: Array.of('vi', 'V', 'IV', 'III7'),
-  },
-  {
-    id: 'mixolydian-rock',
-    label: 'Mixolydian Rock Cadence (I - bVII - IV - I)',
-    numerals: Array.of('I', 'bVII', 'IV', 'I'),
-  },
-  {
-    id: 'minor-plagal',
-    label: 'Minor Plagal / Chromatic Mediant (I - III - IV - iv)',
-    numerals: Array.of('I', 'III', 'IV', 'iv'),
-  },
-  {
-    id: 'minor-blues',
-    label: 'Minor Blues Turnaround (vi7 - ii7 - vi7 - III7)',
-    numerals: Array.of('vi7', 'ii7', 'vi7', 'III7'),
-  },
-);
+/**
+ * Автоматически определяет лад пользовательской прогрессии по её римским ступеням.
+ */
+function inferModeFromNumerals(numerals: readonly string[]): 'major' | 'minor' {
+  const first = (numerals.at(0) ?? '').split('/').at(0)?.trim() ?? '';
+  const last = (numerals.at(-1) ?? '').split('/').at(0)?.trim() ?? '';
+
+  if (/^i(?:$|m|7|6|9)/.test(first)) {
+    return 'minor';
+  }
+  if (/^(?:ii7b5|iiø|iv(?:$|7|6))/.test(first)) {
+    return 'minor';
+  }
+
+  const hasNaturalMinorDegrees = numerals.some((n) => {
+    const base = n.split('/').at(0)?.trim() ?? '';
+    return /^(?:bIII|bVI|bVII)(?:$|maj|m|7)/.test(base);
+  });
+  const endsOnMajorTonic = /^I(?:$|maj|6|9|add|sus)/.test(last);
+
+  if (hasNaturalMinorDegrees && !endsOnMajorTonic) {
+    return 'minor';
+  }
+
+  return 'major';
+}
 
 export function KeysView(): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const leftHanded = useAppStore((s) => s.leftHanded);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customDegreeProgressions = useAppStore((s) => s.customDegreeProgressions);
+  const addCustomDegreeProgression = useAppStore((s) => s.addCustomDegreeProgression);
+  const removeCustomDegreeProgression = useAppStore((s) => s.removeCustomDegreeProgression);
+  const collapsedKeysGuide = useAppStore((s) => s.collapsedKeysGuide);
+  const toggleKeysGuide = useAppStore((s) => s.toggleKeysGuide);
+  const tonic = useAppStore((s) => s.selectedKeyTonic);
+  const setTonic = useAppStore((s) => s.setSelectedKeyTonic);
+  const mode = useAppStore((s) => s.selectedKeyMode);
+  const setMode = useAppStore((s) => s.setSelectedKeyMode);
+  const selectedMajorCadenceId = useAppStore((s) => s.selectedMajorCadenceId);
+  const setSelectedMajorCadenceId = useAppStore((s) => s.setSelectedMajorCadenceId);
+  const selectedMinorCadenceId = useAppStore((s) => s.selectedMinorCadenceId);
+  const setSelectedMinorCadenceId = useAppStore((s) => s.setSelectedMinorCadenceId);
+  const selectedCadenceId = mode === 'major' ? selectedMajorCadenceId : selectedMinorCadenceId;
+  const setSelectedCadenceId = (id: string): void => {
+    if (mode === 'major') {
+      setSelectedMajorCadenceId(id);
+    } else {
+      setSelectedMinorCadenceId(id);
+    }
+  };
   const setProgressionInput = useAppStore((s) => s.setProgressionInput);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
@@ -91,9 +78,14 @@ export function KeysView(): ReactNode {
   );
 
   const { t } = createTranslator(locale);
-  const [tonic, setTonic] = useState('C');
-  const [mode, setMode] = useState<'major' | 'minor'>('major');
-  const [selectedCadenceId, setSelectedCadenceId] = useState<string>('pop');
+  const [highlightCadenceOnCircle, setHighlightCadenceOnCircle] = useState(true);
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customNameInput, setCustomNameInput] = useState('');
+  const [customNumeralsInput, setCustomNumeralsInput] = useState('I vi IV V');
+  const [customDescInput, setCustomDescInput] = useState('');
+  const [customFormMode, setCustomFormMode] = useState<'major' | 'minor'>('major');
+  const [customModeLocked, setCustomModeLocked] = useState(false);
+  const previewSeqRef = useRef(0);
 
   const keyDetails = useMemo(() => {
     if (mode === 'major') {
@@ -116,21 +108,123 @@ export function KeysView(): ReactNode {
     };
   }, [tonic, mode, t]);
 
-  const activeCadence =
-    DEGREE_CADENCES.find((c) => c.id === selectedCadenceId) ?? DEGREE_CADENCES.at(0);
-  const generatedCadenceChords = activeCadence
-    ? buildProgressionFromDegrees(tonic, activeCadence.numerals).join(' ')
-    : '';
+  const allCadences = useMemo(
+    () =>
+      Array.of(
+        ...customDegreeProgressions
+          .filter((cp) => (cp.mode ?? inferModeFromNumerals(cp.numerals)) === mode)
+          .map((cp) => ({
+            id: cp.id,
+            label: `★ ${cp.name} (${cp.numerals.join(' - ')})`,
+            numerals: cp.numerals,
+            description: cp.description?.trim() || undefined,
+            isCustom: true,
+            relativeMajorDegrees: false,
+          })),
+        ...ALL_DEGREE_CADENCES.filter((c) => c.mode === mode).map((c) => ({
+          id: c.id,
+          label: c.label,
+          numerals: c.numerals,
+          description: locale === 'ru' ? c.descriptionRu : c.descriptionEn,
+          isCustom: false,
+          relativeMajorDegrees: Boolean(c.relativeMajorDegrees),
+        })),
+      ),
+    [customDegreeProgressions, locale, mode],
+  );
+
+  const buildCadenceChordsForCurrentKey = (cad: {
+    numerals: readonly string[];
+    relativeMajorDegrees: boolean;
+  }): string[] => {
+    const baseTonicForDegrees =
+      mode === 'minor' && cad.relativeMajorDegrees ? Key.minorKey(tonic).relativeMajor : tonic;
+    return buildProgressionFromDegrees(baseTonicForDegrees, cad.numerals);
+  };
+
+  const activeCadence = allCadences.find((c) => c.id === selectedCadenceId) ?? allCadences.at(0);
+  const generatedChordsList = activeCadence ? buildCadenceChordsForCurrentKey(activeCadence) : [];
+  const generatedCadenceChords = generatedChordsList.join(' ');
+
+  const handlePlayCadence = async (): Promise<void> => {
+    if (generatedChordsList.length === 0) return;
+    const session = previewSeqRef.current + 1;
+    previewSeqRef.current = session;
+    for (const sym of generatedChordsList) {
+      if (previewSeqRef.current !== session) return;
+      const voicing = generateChordVoicings(sym, activeStrings, 8).at(0);
+      if (voicing) {
+        await ukuleleSynth.playChordVoicing(voicing.frets, activeStrings, 'down', 0.025);
+      }
+      await new Promise((r) => window.setTimeout(r, 520));
+    }
+  };
+
+  const handleCustomNumeralsChange = (nextVal: string): void => {
+    setCustomNumeralsInput(nextVal);
+    if (!customModeLocked) {
+      const tokens = nextVal
+        .replace(/[|,;/]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter((tok) => tok.length > 0);
+      if (tokens.length > 0) {
+        setCustomFormMode(inferModeFromNumerals(tokens));
+      }
+    }
+  };
+
+  const handleSaveCustomDegreeProg = (): void => {
+    const tokens = customNumeralsInput
+      .replace(/[|,;/]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((tok) => tok.length > 0);
+    if (tokens.length === 0) return;
+    const finalName = customNameInput.trim() || tokens.join(' - ');
+    const finalDesc = customDescInput.trim() || undefined;
+    const newId = `user-deg-${crypto.randomUUID()}`;
+    const finalCustomMode = customModeLocked ? customFormMode : inferModeFromNumerals(tokens);
+    addCustomDegreeProgression({
+      id: newId,
+      name: finalName,
+      numerals: tokens,
+      description: finalDesc,
+      mode: finalCustomMode,
+    });
+    if (finalCustomMode === 'major') {
+      setSelectedMajorCadenceId(newId);
+    } else {
+      setSelectedMinorCadenceId(newId);
+    }
+    if (finalCustomMode !== mode) {
+      setMode(finalCustomMode);
+    }
+    setCustomNameInput('');
+    setCustomDescInput('');
+    setCustomModeLocked(false);
+    setShowCustomForm(false);
+  };
+
   return (
     <div className="space-y-5">
-      <section className="p-4 rounded border border-border-subtle bg-bg-secondary grid grid-cols-1 lg:grid-cols-3 gap-4 items-center">
-        <div className="lg:col-span-2 space-y-4">
+      <ModuleGuideBanner
+        title={t('keys_guide_title')}
+        body={t('keys_guide_body')}
+        collapsed={collapsedKeysGuide}
+        onToggle={toggleKeysGuide}
+        accentClass="cyan"
+      />
+
+      <section className="p-4 rounded border border-border-subtle bg-bg-secondary grid grid-cols-1 lg:grid-cols-[1fr_272px] gap-4 items-center">
+        <div className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-code text-sm font-bold text-accent-purple">{t('keys_title')}</h2>
 
             <div className="inline-flex rounded border border-border-subtle bg-bg-primary p-0.5 font-code text-xs">
               <button
                 type="button"
+                data-tip={t('keys_mode_major_tip')}
                 onClick={() => setMode('major')}
                 className={`px-3 py-1 rounded cursor-pointer ${
                   mode === 'major' ? 'bg-accent-cyan text-bg-primary font-bold' : 'text-fg-muted'
@@ -140,6 +234,7 @@ export function KeysView(): ReactNode {
               </button>
               <button
                 type="button"
+                data-tip={t('keys_mode_minor_tip')}
                 onClick={() => setMode('minor')}
                 className={`px-3 py-1 rounded cursor-pointer ${
                   mode === 'minor' ? 'bg-accent-cyan text-bg-primary font-bold' : 'text-fg-muted'
@@ -167,12 +262,18 @@ export function KeysView(): ReactNode {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border-subtle font-code text-xs">
-            <div className="p-2.5 rounded bg-bg-primary border border-border-subtle">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_0.66fr_1.34fr] gap-3 pt-2 border-t border-border-subtle font-code text-xs">
+            <div
+              data-tip={t('keys_relative_tip')}
+              className="p-2.5 rounded bg-bg-primary border border-border-subtle cursor-help"
+            >
               <span className="text-fg-muted block mb-1">{t('keys_relative')}:</span>
               <strong className="text-accent-green">{keyDetails.relative}</strong>
             </div>
-            <div className="p-2.5 rounded bg-bg-primary border border-border-subtle">
+            <div
+              data-tip={t('keys_signature_tip')}
+              className="p-2.5 rounded bg-bg-primary border border-border-subtle cursor-help"
+            >
               <span className="text-fg-muted block mb-1">{t('keys_key_signature')}:</span>
               <strong className="text-accent-orange">
                 {keyDetails.alteration === 0
@@ -182,48 +283,190 @@ export function KeysView(): ReactNode {
                     : `${Math.abs(keyDetails.alteration)}♭`}
               </strong>
             </div>
-            <div className="p-2.5 rounded bg-bg-primary border border-border-subtle">
+            <div
+              data-tip={t('keys_scale_notes_tip')}
+              className="p-2.5 rounded bg-bg-primary border border-border-subtle cursor-help"
+            >
               <span className="text-fg-muted block mb-1">{t('keys_scale_notes')}:</span>
               <strong className="text-accent-cyan">{keyDetails.scale.join(' · ')}</strong>
             </div>
           </div>
 
-          {/* Выпадающее меню типовых прогрессий + кнопка "Перейти в анализатор" */}
+          {/* Типовые прогрессии в этой тональности */}
           <div className="pt-2 border-t border-border-subtle space-y-2 font-code text-xs">
-            <span className="text-fg-muted block">{t('keys_cadences_title')}:</span>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <select
-                value={selectedCadenceId}
-                onChange={(e) => setSelectedCadenceId(e.target.value)}
-                className="min-w-0 flex-1 px-3 py-1.5 rounded border border-border-subtle bg-bg-primary text-fg-primary outline-none focus:border-accent-cyan cursor-pointer truncate"
-              >
-                {DEGREE_CADENCES.map((cad) => (
-                  <option key={cad.id} value={cad.id} className="bg-bg-secondary text-fg-primary">
-                    {cad.label} → {buildProgressionFromDegrees(tonic, cad.numerals).join(' ')}
-                  </option>
-                ))}
-              </select>
-
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-fg-muted">{t('keys_cadences_title')}:</span>
               <button
                 type="button"
                 onClick={() => {
-                  setProgressionInput(generatedCadenceChords);
-                  setActiveTab('analyzer');
+                  const nextOpen = !showCustomForm;
+                  if (nextOpen) {
+                    const defaultTokens = customNumeralsInput
+                      .replace(/[|,;/]+/g, ' ')
+                      .trim()
+                      .split(/\s+/)
+                      .filter((tok) => tok.length > 0);
+                    setCustomFormMode(
+                      defaultTokens.length > 0 ? inferModeFromNumerals(defaultTokens) : mode,
+                    );
+                    setCustomModeLocked(false);
+                  }
+                  setShowCustomForm(nextOpen);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border-subtle bg-bg-tertiary text-accent-purple hover:border-accent-purple cursor-pointer"
               >
-                <span>{t('keys_go_analyzer')}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3" />
+                <span>{t('keys_custom_add_btn')}</span>
               </button>
+            </div>
+
+            {showCustomForm && (
+              <div className="p-2.5 rounded border border-accent-purple/40 bg-bg-primary space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={customNameInput}
+                    onChange={(e) => setCustomNameInput(e.target.value)}
+                    placeholder={t('keys_custom_name_placeholder')}
+                    className="flex-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-secondary text-fg-primary outline-none focus:border-accent-purple"
+                  />
+                  <input
+                    type="text"
+                    value={customNumeralsInput}
+                    onChange={(e) => handleCustomNumeralsChange(e.target.value)}
+                    placeholder={t('keys_custom_numerals_placeholder')}
+                    className="flex-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-secondary text-accent-cyan font-bold outline-none focus:border-accent-cyan"
+                  />
+                  <div className="inline-flex rounded border border-border-subtle bg-bg-secondary p-0.5 shrink-0 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomFormMode('major');
+                        setCustomModeLocked(true);
+                      }}
+                      className={`px-2.5 py-1 rounded cursor-pointer ${
+                        customFormMode === 'major'
+                          ? 'bg-accent-cyan text-bg-primary font-bold'
+                          : 'text-fg-muted hover:text-fg-primary'
+                      }`}
+                    >
+                      {t('keys_major')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomFormMode('minor');
+                        setCustomModeLocked(true);
+                      }}
+                      className={`px-2.5 py-1 rounded cursor-pointer ${
+                        customFormMode === 'minor'
+                          ? 'bg-accent-cyan text-bg-primary font-bold'
+                          : 'text-fg-muted hover:text-fg-primary'
+                      }`}
+                    >
+                      {t('keys_minor')}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={customDescInput}
+                    onChange={(e) => setCustomDescInput(e.target.value)}
+                    placeholder={t('keys_custom_desc_placeholder')}
+                    className="flex-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-secondary text-fg-secondary outline-none focus:border-accent-cyan"
+                  />
+                  <button
+                    type="button"
+                    disabled={!customNumeralsInput.trim()}
+                    onClick={handleSaveCustomDegreeProg}
+                    className="px-3 py-1.5 rounded bg-accent-purple text-bg-primary font-bold hover:opacity-90 cursor-pointer disabled:opacity-40 shrink-0"
+                  >
+                    {t('keys_custom_save_btn')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <SearchableDropdown
+                options={allCadences.map<DropdownOptionItem>((cad) => {
+                  const previewChords = buildCadenceChordsForCurrentKey(cad).join(' ');
+                  return {
+                    value: cad.id,
+                    label: `${cad.label} → ${previewChords}`,
+                    secondaryLabel: `→ ${previewChords}`,
+                    tooltip: cad.description,
+                  };
+                })}
+                value={activeCadence?.id ?? ''}
+                onChange={setSelectedCadenceId}
+                searchPlaceholder={t('dropdown_search_placeholder')}
+                triggerClassName="min-w-0 flex-1"
+                menuWidthClassName="w-full"
+                maxHeightClassName="max-h-64"
+                triggerTooltip={activeCadence?.description}
+              />
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeCadence?.isCustom && (
+                  <button
+                    type="button"
+                    onClick={() => removeCustomDegreeProgression(activeCadence.id)}
+                    title="Удалить"
+                    className="p-1.5 rounded border border-border-subtle bg-bg-tertiary text-fg-muted hover:text-accent-red cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-tip={t('keys_play_cadence_tip')}
+                  onClick={() => void handlePlayCadence()}
+                  aria-label={t('keys_play_cadence_tip')}
+                  className="p-1.5 rounded border border-accent-cyan/40 bg-accent-cyan/15 text-accent-cyan hover:bg-accent-cyan/25 cursor-pointer"
+                >
+                  <Play className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  data-tip={t('keys_highlight_cadence_tip')}
+                  onClick={() => setHighlightCadenceOnCircle((prev) => !prev)}
+                  aria-label={t('keys_highlight_cadence_tip')}
+                  className={`p-1.5 rounded border cursor-pointer ${
+                    highlightCadenceOnCircle
+                      ? 'border-accent-orange bg-accent-orange/20 text-accent-orange'
+                      : 'border-border-subtle bg-bg-tertiary text-fg-secondary hover:border-accent-orange hover:text-accent-orange'
+                  }`}
+                >
+                  <CircleDot className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProgressionInput(generatedCadenceChords);
+                    setActiveTab('analyzer');
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-accent-green text-bg-primary font-bold hover:opacity-90 cursor-pointer whitespace-nowrap"
+                >
+                  <span>{t('keys_go_analyzer')}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         <CircleOfFifthsSvg
           selectedTonic={tonic}
-          onSelectTonic={(nextTonic) => {
+          selectedMode={mode}
+          highlightedChords={highlightCadenceOnCircle ? generatedChordsList : []}
+          onSelectTonicAndMode={(nextTonic, nextMode) => {
             setTonic(nextTonic);
-            setMode('major');
+            setMode(nextMode);
           }}
         />
       </section>
@@ -239,7 +482,7 @@ export function KeysView(): ReactNode {
             const grade = keyDetails.grades.at(idx) ?? '';
             const degreeTooltip =
               locale === 'ru'
-                ? `${idx + 1}-я ступень (${grade}) тональности ${tonic} ${t('keys_major').toLowerCase()}`
+                ? `${idx + 1}-я ступень (${grade}) тональности ${tonic} ${mode === 'major' ? t('keys_major').toLowerCase() : t('keys_minor').toLowerCase()}`
                 : `Degree ${idx + 1} (${grade}) of ${tonic} ${mode}`;
 
             return (
@@ -273,13 +516,23 @@ export function KeysView(): ReactNode {
                 </div>
 
                 {voicing && (
-                  <ChordDiagramSvg
-                    symbol={chordSymbol}
-                    voicing={voicing}
-                    tuningStrings={activeStrings}
-                    leftHanded={leftHanded}
-                    compact
-                  />
+                  <>
+                    <ChordDiagramSvg
+                      symbol={chordSymbol}
+                      voicing={voicing}
+                      tuningStrings={activeStrings}
+                      leftHanded={leftHanded}
+                      compact
+                    />
+                    <div className="mt-auto">
+                      <VoicingBadgesLine
+                        symbol={chordSymbol}
+                        frets={voicing.frets}
+                        tuningStrings={activeStrings}
+                        t={t}
+                      />
+                    </div>
+                  </>
                 )}
               </div>
             );

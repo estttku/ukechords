@@ -12,6 +12,7 @@ import { KeysView } from './modules/KeysView';
 import { ScalesView } from './modules/ScalesView';
 import { TrainerView } from './modules/TrainerView';
 import { TunerView } from './modules/TunerView';
+import { setupTabHashSync } from './store/tab-hash-sync';
 import { useAppStore } from './store/use-app-store';
 import { generateChordVoicings } from './theory/chord-generator';
 import type { ModuleTab } from './types/music';
@@ -37,6 +38,8 @@ export function App(): ReactNode {
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
+  useEffect(() => setupTabHashSync(), []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -59,6 +62,7 @@ export function App(): ReactNode {
         return;
       }
 
+      if (!/^[0-9]$/.test(e.key)) return;
       const digit = e.key === '0' ? 9 : Number(e.key) - 1;
       const targetTab = TAB_SHORTCUTS.at(digit);
       if (targetTab) {

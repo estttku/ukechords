@@ -1,4 +1,5 @@
 import { Note } from '@tonaljs/tonal';
+import { applyCapoToChord } from './chord-substitutions';
 
 export interface ParsedSongLine {
   type: 'meta' | 'lyric' | 'empty';
@@ -73,7 +74,9 @@ export function convertOverTextToChordPro(rawText: string): string {
  */
 export function parseChordProContent(rawInput: string, transposeSteps = 0): ParsedSongLine[] {
   const normalized = convertOverTextToChordPro(rawInput);
-  const lines = normalized.split(/\r?\n/);
+  const lines = normalized
+    .split(/\r?\n/)
+    .filter((line) => !/^\{\s*(?:tag|tags)\s*:\s*[^}]*\}$/i.test(line.trim()));
 
   return lines.map((line) => {
     const trimmed = line.trim();
@@ -83,9 +86,10 @@ export function parseChordProContent(rawInput: string, transposeSteps = 0): Pars
 
     const metaMatch = trimmed.match(/^\{([a-zA-Z0-9_-]+)\s*:\s*(.+)\}$/);
     if (metaMatch) {
+      const metaKey = (metaMatch[1] ?? '').toLowerCase();
       return {
         type: 'meta',
-        metaKey: (metaMatch[1] ?? '').toLowerCase(),
+        metaKey,
         metaValue: metaMatch[2] ?? '',
         segments: [],
       };
@@ -149,4 +153,48 @@ export function formatTextToChordProDocument(
     return convertedBody;
   }
   return `{title: ${detectedTitle}}\n\n${convertedBody}`;
+}
+
+/**
+ * Постоянно применяет заданное транспонирование и каподастр ко всем аккордам и директиве {key: ...} в тексте ChordPro.
+ */
+export function applyTransposeAndCapoToSongText(
+  rawInput: string,
+  transposeSteps: number,
+  capoFret: number,
+): string {
+  if (transposeSteps === 0 && capoFret === 0) {
+    return rawInput;
+  }
+
+  const normalized = convertOverTextToChordPro(rawInput);
+
+  return normalized
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      const keyMatch = trimmed.match(/^\{key\s*:\s*([^}]+)\}$/i);
+      if (keyMatch) {
+        const rawKey = (keyMatch[1] ?? '').trim();
+        if (!rawKey) return line;
+        const shifted =
+          transposeSteps !== 0 ? transposeSingleChord(rawKey, transposeSteps) : rawKey;
+        const finalKey = capoFret !== 0 ? applyCapoToChord(shifted, capoFret) : shifted;
+        return `{key: ${finalKey}}`;
+      }
+
+      if (/^\{[a-zA-Z0-9_-]+\s*:/.test(trimmed)) {
+        return line;
+      }
+
+      return line.replace(/\[([^\]]+)\]/g, (_full, inner: string) => {
+        const cleanChord = inner.trim();
+        if (!cleanChord) return '[]';
+        const shifted =
+          transposeSteps !== 0 ? transposeSingleChord(cleanChord, transposeSteps) : cleanChord;
+        const finalChord = capoFret !== 0 ? applyCapoToChord(shifted, capoFret) : shifted;
+        return `[${finalChord}]`;
+      });
+    })
+    .join('\n');
 }

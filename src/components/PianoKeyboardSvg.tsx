@@ -46,7 +46,7 @@ export function PianoKeyboardSvg({
   const blackKeyH = 70;
 
   const totalWhiteKeys = 7 * octaveCount;
-  const width = totalWhiteKeys * whiteKeyW;
+  const width = totalWhiteKeys * whiteKeyW + 2;
 
   // Переводит дробный MIDI-номер в точную X-координату центра соответствующей клавиши
   const getExactPitchX = (exactMidi: number): number | null => {
@@ -62,11 +62,11 @@ export function PianoKeyboardSvg({
       const semi = ((rel % 12) + 12) % 12;
       const whiteIdx = WHITE_OFFSETS.indexOf(semi);
       if (whiteIdx >= 0) {
-        return (octIdx * 7 + whiteIdx + 0.5) * whiteKeyW;
+        return 1 + (octIdx * 7 + whiteIdx + 0.5) * whiteKeyW;
       }
       const blackItem = BLACK_ITEMS.find((b) => b.offset === semi);
       const afterWhite = blackItem ? blackItem.afterWhiteIdx : 0;
-      return (octIdx * 7 + afterWhite + 1) * whiteKeyW;
+      return 1 + (octIdx * 7 + afterWhite + 1) * whiteKeyW;
     };
 
     const lowerMidi = Math.floor(exactMidi);
@@ -100,7 +100,7 @@ export function PianoKeyboardSvg({
           const octave = startOctave + octIdx;
           return WHITE_OFFSETS.map((semitone, wIdx) => {
             const globalWhiteIdx = octIdx * 7 + wIdx;
-            const x = globalWhiteIdx * whiteKeyW;
+            const x = 1 + globalWhiteIdx * whiteKeyW;
             const midi = (octave + 1) * 12 + semitone;
             const noteName = Note.fromMidiSharps(midi);
 
@@ -109,10 +109,10 @@ export function PianoKeyboardSvg({
             const isCorrect = correctNote === noteName;
             const isWrongSelected = selectedNote === noteName && correctNote !== noteName;
 
-            let fill = '#f8f8f2';
-            if (isCorrect) fill = 'var(--accent-green)';
-            else if (isWrongSelected) fill = 'var(--accent-red)';
-            else if (isActive) fill = 'var(--accent-orange)';
+            let fill = '#ffffff';
+            if (isCorrect) fill = '#86efac';
+            else if (isWrongSelected) fill = '#fca5a5';
+            else if (isActive) fill = '#fdba74';
             else if (isTarget) fill = '#7dd3fc';
 
             return (
@@ -124,12 +124,12 @@ export function PianoKeyboardSvg({
                 <rect
                   x={x}
                   y={1}
-                  width={whiteKeyW - 1}
+                  width={whiteKeyW}
                   height={whiteKeyH}
-                  rx={3}
+                  rx={2.5}
                   fill={fill}
-                  stroke="var(--border-strong)"
-                  strokeWidth={1.2}
+                  stroke="#64748b"
+                  strokeWidth={1}
                 />
                 <text
                   x={x + whiteKeyW / 2}
@@ -144,12 +144,12 @@ export function PianoKeyboardSvg({
           });
         })}
 
-        {/* Чёрные клавиши (в режиме whiteOnly отображаются светло-серым неактивным цветом) */}
+        {/* Чёрные клавиши (в режиме whiteOnly отображаются приглушённым неактивным цветом) */}
         {Array.from({ length: octaveCount }, (_, octIdx) => {
           const octave = startOctave + octIdx;
           return BLACK_ITEMS.map((item) => {
             const globalWhiteIdx = octIdx * 7 + item.afterWhiteIdx;
-            const x = (globalWhiteIdx + 1) * whiteKeyW - blackKeyW / 2;
+            const x = 1 + (globalWhiteIdx + 1) * whiteKeyW - blackKeyW / 2;
             const midi = (octave + 1) * 12 + item.offset;
             const noteName = Note.fromMidiSharps(midi);
 
@@ -158,12 +158,14 @@ export function PianoKeyboardSvg({
             const isCorrect = correctNote === noteName;
             const isWrongSelected = selectedNote === noteName && correctNote !== noteName;
 
-            let fill = whiteOnly ? '#64748b' : '#334155';
+            const isBlackHighlighted =
+              !whiteOnly && (isCorrect || isWrongSelected || isActive || isTarget);
+            let fill = whiteOnly ? '#94a3b8' : '#1e293b';
             if (!whiteOnly) {
-              if (isCorrect) fill = 'var(--accent-green)';
-              else if (isWrongSelected) fill = 'var(--accent-red)';
-              else if (isActive) fill = 'var(--accent-orange)';
-              else if (isTarget) fill = '#a78bfa';
+              if (isCorrect) fill = '#4ade80';
+              else if (isWrongSelected) fill = '#f87171';
+              else if (isActive) fill = '#fb923c';
+              else if (isTarget) fill = '#c4b5fd';
             }
 
             return (
@@ -179,9 +181,9 @@ export function PianoKeyboardSvg({
                   y={1}
                   width={blackKeyW}
                   height={blackKeyH}
-                  rx={2.5}
+                  rx={2}
                   fill={fill}
-                  stroke={whiteOnly ? '#475569' : '#1e293b'}
+                  stroke={whiteOnly ? '#64748b' : '#0f172a'}
                   strokeWidth={1}
                 />
                 {!whiteOnly && (
@@ -189,7 +191,9 @@ export function PianoKeyboardSvg({
                     x={x + blackKeyW / 2}
                     y={blackKeyH - 8}
                     textAnchor="middle"
-                    className="font-code text-[8px] font-bold fill-[#f8f8f2]"
+                    className={`font-code text-[8px] font-bold ${
+                      isBlackHighlighted ? 'fill-[#1f2328]' : 'fill-[#f8f8f2]'
+                    }`}
                   >
                     {noteName.replace(/\d+/, '')}
                   </text>

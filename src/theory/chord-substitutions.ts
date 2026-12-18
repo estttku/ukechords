@@ -1,4 +1,6 @@
 import { Chord, Note, Progression } from '@tonaljs/tonal';
+import { describeRareChordSuffix } from './chord-descriptions';
+import { generateChordVoicings } from './chord-generator';
 import { getNoteAtFret, getNoteMidiCached } from './fretboard-math';
 
 /**
@@ -67,7 +69,13 @@ export function findOneFingerNeighbors(
         if (!uniquePcs.includes(item.pc)) uniquePcs.push(item.pc);
       }
 
-      const detected = Chord.detect(uniquePcs).find((name) => !name.includes('/'));
+      // Берём только реально играбельный в текущем строе аккорд (отсеиваем EmMaj7no5 и т.п.)
+      const detected = Chord.detect(uniquePcs).find(
+        (name) =>
+          !name.includes('/') &&
+          !name.includes('no') &&
+          generateChordVoicings(name, tuningStrings, 12).length > 0,
+      );
       if (detected && !seenSymbols.has(detected)) {
         seenSymbols.add(detected);
         found.push({
@@ -223,13 +231,28 @@ export function describeChordFullName(chordSymbol: string, locale: 'ru' | 'en'):
   const baseSymbol = parts.at(0) ?? chordSymbol;
   const bassNote = parts.at(1) ?? null;
 
-  const parsed = Chord.get(baseSymbol);
+  const normalizedForTonal = baseSymbol
+    .replace(/m\((?:maj7|M7)\)/g, 'mMaj7')
+    .replace(/\(([^)]+)\)/g, '$1');
+
+  const parsed = Chord.get(normalizedForTonal);
   if (parsed.empty || !parsed.tonic) {
     return chordSymbol;
   }
 
   const rootLabel = formatNoteLocalized(parsed.tonic, locale);
-  let suffix = baseSymbol.slice(parsed.tonic.length);
+  const rawSuffix = baseSymbol.slice(parsed.tonic.length);
+  const bassTextEarly = bassNote
+    ? locale === 'ru'
+      ? ` (с басом ${formatNoteLocalized(bassNote, 'ru')})`
+      : ` (over ${formatNoteLocalized(bassNote, 'en')})`
+    : '';
+  const rareDesc = describeRareChordSuffix(rawSuffix, locale);
+  if (rareDesc) {
+    return `${rootLabel} ${rareDesc}${bassTextEarly}`;
+  }
+
+  let suffix = rawSuffix;
 
   // Выделяем базовый тип аккорда и модификаторы альтерации
   let baseQualityRu = 'мажорное трезвучие';

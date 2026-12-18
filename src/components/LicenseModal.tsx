@@ -1,5 +1,6 @@
 import { ExternalLink, Scale, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
+import { APP_VERSION } from '../assets/changelog';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 
@@ -15,17 +16,26 @@ export function LicenseModal({ isOpen, onClose }: LicenseModalProps): ReactNode 
   const locale = useAppStore((s) => s.locale);
   const { t } = createTranslator(locale);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
   if (!isOpen) {
     return null;
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4 sm:p-8 flex items-start justify-center"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded border border-border-strong bg-bg-secondary p-5 shadow-xl space-y-4 font-code text-xs"
+        className="my-auto w-full max-w-2xl rounded border border-border-strong bg-bg-secondary p-5 shadow-xl space-y-4 font-code text-xs"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
@@ -47,7 +57,7 @@ export function LicenseModal({ isOpen, onClose }: LicenseModalProps): ReactNode 
           <div className="p-3 rounded border border-border-subtle bg-bg-primary space-y-1.5">
             <div>
               <span className="text-fg-muted">Project:</span>{' '}
-              <strong className="text-accent-cyan">&lt;UkeChords/&gt; v1.0.0</strong>
+              <strong className="text-accent-cyan">&lt;UkeChords/&gt; v{APP_VERSION}</strong>
             </div>
             <div>
               <span className="text-fg-muted">Author:</span>{' '}
@@ -79,14 +89,19 @@ export function LicenseModal({ isOpen, onClose }: LicenseModalProps): ReactNode 
               : 'This program is free software licensed under the GNU AGPLv3. You may study, modify, and redistribute the source code under the same copyleft terms.'}
           </p>
 
-          <div className="p-3 rounded border border-accent-cyan/30 bg-bg-primary text-fg-secondary">
-            <div className="text-accent-cyan font-bold mb-1">
+          <div className="p-3 rounded border border-accent-cyan/30 bg-bg-primary text-fg-secondary space-y-1.5">
+            <div className="text-accent-cyan font-bold">
               {locale === 'ru' ? 'Автономная работа без интернета' : 'Offline Single-File Usage'}
             </div>
             <p>
               {locale === 'ru'
-                ? 'Вы можете просто сохранить эту страницу как единый HTML-файл (Ctrl + S → «Веб-страница, только HTML») на компьютер, флешку или смартфон и открывать её локально в любом браузере. Приложению не требуется подключение к интернету — синтезатор звука, тюнер, база аккордов и ваши песни полностью работают офлайн.'
-                : 'You can save this page as a single standalone HTML file (Ctrl + S → "Webpage, HTML Only") to your computer, USB drive, or smartphone and open it locally in any browser. No internet connection is required — the audio synth, tuner, chord engine, and your saved songs work 100% offline.'}
+                ? 'Вы можете просто сохранить эту страницу как единый HTML-файл (Ctrl + S → «Веб-страница, только HTML») на компьютер, флешку или смартфон и открывать её локально в любом браузере. Приложению не требуется подключение к интернету — синтезатор звука, тюнер, база аккордов, ваши песни и всё остальное — полностью работает офлайн.'
+                : 'You can save this page as a single standalone HTML file (Ctrl + S → "Webpage, HTML Only") to your computer, USB drive, or smartphone and open it locally in any browser. No internet connection is required — the audio synth, tuner, chord engine, your saved songs, and everything else work 100% offline.'}
+            </p>
+            <p className="text-fg-muted">
+              {locale === 'ru'
+                ? 'Учитывайте, что при запуске сохранённого файла у вас останется именно та версия, которую вы скачали: если выйдет новая версия, вы об этом не узнаете и новые функции или исправления у вас не появятся. Время от времени заходите на сайт и проверяйте номер версии — он написан в левом верхнем углу после названия <UkeChords/>.'
+                : 'Please note that when running a saved HTML file, you will stay on the exact version you downloaded and will not automatically receive new features or bug fixes. Visit the website from time to time and check the version number shown in the top-left corner right after <UkeChords/>.'}
             </p>
           </div>
 

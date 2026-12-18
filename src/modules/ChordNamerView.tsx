@@ -146,7 +146,7 @@ export function ChordNamerView(): ReactNode {
                   <button
                     type="button"
                     onClick={() => setShowVariantsHelp(!showVariantsHelp)}
-                    title={t('namer_ukulele_variants_help')}
+                    data-tip={t('namer_ukulele_variants_help')}
                     className="text-accent-cyan hover:text-accent-purple cursor-pointer"
                   >
                     <HelpCircle className="w-3.5 h-3.5" />

@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,9 +12,10 @@ import {
   Download,
   FilePlus,
   FolderUp,
+  Frame,
   HelpCircle,
+  LayoutGrid,
   Loader2,
-  Maximize2,
   Minimize2,
   Minus,
   Pause,
@@ -21,11 +23,15 @@ import {
   Plus,
   Printer,
   Repeat,
+  Rows3,
   Search,
+  Settings,
   Square,
   Star,
+  Tag,
   Trash2,
   Upload,
+  Users,
   Wand2,
   X,
 } from 'lucide-react';
@@ -35,13 +41,27 @@ import { jamRhythmEngine } from '../audio/rhythm-scheduler';
 import { REAL_STRUM_PATTERNS } from '../audio/strum-patterns';
 import { screenWakeLock } from '../audio/wake-lock';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
+import { ChordProSheetRenderer } from '../components/ChordProSheetRenderer';
+import { ChordProToolbar } from '../components/ChordProToolbar';
 import { MetronomeControl } from '../components/MetronomeControl';
+import { SongMetadataPanel } from '../components/SongMetadataPanel';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
 import { applyCapoToChord } from '../theory/chord-substitutions';
-import { formatTextToChordProDocument, parseChordProContent } from '../theory/chordpro-parser';
-import type { ChordVoicing, LocalSheetItem } from '../types/music';
+import {
+  applyTransposeAndCapoToSongText,
+  formatTextToChordProDocument,
+  parseChordProContent,
+} from '../theory/chordpro-parser';
+import {
+  collectAllTagsFromSheets,
+  extractChordProMetadata,
+  normalizeChordProTagsSyntax,
+  removeTagFromChordPro,
+} from '../theory/chordpro-tags';
+import { buildSongsZipArchive, parseSongsFromZipArchive } from '../theory/chordpro-zip';
+import type { ChordVoicing } from '../types/music';
 import { getStandardTunings } from '../utils/preset-toml';
 
 const OPEN_DEMO_SONG = `{title: Midnight Coding on the Shore (Original Demo)}
@@ -67,6 +87,7 @@ function extractSongTitle(content: string, fallback: string): string {
 }
 
 export function ChordProViewerView(): ReactNode {
+  const hasHydrated = useAppStore((s) => s.hasHydrated);
   const locale = useAppStore((s) => s.locale);
   const leftHanded = useAppStore((s) => s.leftHanded);
   const localSheets = useAppStore((s) => s.localSheets);
@@ -85,6 +106,26 @@ export function ChordProViewerView(): ReactNode {
   const setViewerMetronomeSound = useAppStore((s) => s.setViewerMetronomeSound);
   const viewerMetronomeVisual = useAppStore((s) => s.viewerMetronomeVisual);
   const setViewerMetronomeVisual = useAppStore((s) => s.setViewerMetronomeVisual);
+  const lyricFontSize = useAppStore((s) => s.viewerLyricFontSize);
+  const setLyricFontSize = useAppStore((s) => s.setViewerLyricFontSize);
+  const scrollSpeed = useAppStore((s) => s.viewerScrollSpeed);
+  const setScrollSpeed = useAppStore((s) => s.setViewerScrollSpeed);
+  const highContrast = useAppStore((s) => s.viewerHighContrast);
+  const setHighContrast = useAppStore((s) => s.setViewerHighContrast);
+  const uppercaseLyrics = useAppStore((s) => s.viewerUppercaseLyrics);
+  const setUppercaseLyrics = useAppStore((s) => s.setViewerUppercaseLyrics);
+  const authorZebraLines = useAppStore((s) => s.viewerAuthorZebraLines);
+  const setAuthorZebraLines = useAppStore((s) => s.setViewerAuthorZebraLines);
+  const partyZebraLines = useAppStore((s) => s.viewerPartyZebraLines);
+  const setPartyZebraLines = useAppStore((s) => s.setViewerPartyZebraLines);
+  const authorBarGrid = useAppStore((s) => s.viewerAuthorBarGrid);
+  const setAuthorBarGrid = useAppStore((s) => s.setViewerAuthorBarGrid);
+  const partyBarGrid = useAppStore((s) => s.viewerPartyBarGrid);
+  const setPartyBarGrid = useAppStore((s) => s.setViewerPartyBarGrid);
+  const authorVerseBlocks = useAppStore((s) => s.viewerAuthorVerseBlocks);
+  const setAuthorVerseBlocks = useAppStore((s) => s.setViewerAuthorVerseBlocks);
+  const partyVerseBlocks = useAppStore((s) => s.viewerPartyVerseBlocks);
+  const setPartyVerseBlocks = useAppStore((s) => s.setViewerPartyVerseBlocks);
   const saveAnalysisResult = useAppStore((s) => s.saveAnalysisResult);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const tuningId = useAppStore((s) => s.tuningId);
@@ -117,7 +158,9 @@ export function ChordProViewerView(): ReactNode {
   }, []);
 
   const [currentId, setCurrentId] = useState<string>(() => initialSheet?.id ?? crypto.randomUUID());
-  const [rawText, setRawText] = useState<string>(() => initialSheet?.content ?? OPEN_DEMO_SONG);
+  const [rawText, setRawText] = useState<string>(() =>
+    normalizeChordProTagsSyntax(initialSheet?.content ?? OPEN_DEMO_SONG),
+  );
   const [transpose, setTranspose] = useState(0);
   const [capoFret, setCapoFret] = useState(0);
 
@@ -130,14 +173,19 @@ export function ChordProViewerView(): ReactNode {
 
   // Настройки чтения для телефонов и планшетов
   const [autoScroll, setAutoScroll] = useState(false);
-  const [scrollSpeed, setScrollSpeed] = useState(3);
-  const [lyricFontSize, setLyricFontSize] = useState(14);
-  const [highContrast, setHighContrast] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSongChordsPanel, setShowSongChordsPanel] = useState(true);
 
+  const [viewerMode, setViewerMode] = useState<'author' | 'party'>('author');
   const [showConvertPanel, setShowConvertPanel] = useState(false);
   const [showSourceHelp, setShowSourceHelp] = useState(false);
+  const [showSongSettings, setShowSongSettings] = useState(false);
+  const [showZipExportSettings, setShowZipExportSettings] = useState(false);
+  const [zipTagsAsFolders, setZipTagsAsFolders] = useState(true);
+  const [showZipImportSettings, setShowZipImportSettings] = useState(false);
+  const [zipFolderAsTag, setZipFolderAsTag] = useState(true);
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
+  const [pendingTagDeletes, setPendingTagDeletes] = useState<Record<string, number>>({});
   const [isConvertingZip, setIsConvertingZip] = useState(false);
 
   // Поиск и пагинация в блоке "Мои песни"
@@ -167,6 +215,33 @@ export function ChordProViewerView(): ReactNode {
   const sheetContainerRef = useRef<HTMLElement | null>(null);
   const firstSongLineRef = useRef<HTMLDivElement | null>(null);
   const lastLyricLineRef = useRef<HTMLDivElement | null>(null);
+
+  // Восстанавливаем последнюю выбранную песню после загрузки IndexedDB при перезагрузке страницы
+  const didSyncHydratedSheetRef = useRef<boolean>(hasHydrated);
+
+  useEffect(() => {
+    if (!hasHydrated || didSyncHydratedSheetRef.current) return;
+    didSyncHydratedSheetRef.current = true;
+
+    const sortedSheets = [...localSheets].sort((a, b) => {
+      if (a.isStarred !== b.isStarred) return a.isStarred ? -1 : 1;
+      return (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt);
+    });
+    initialOrderRef.current = sortedSheets.map((s) => s.id);
+
+    const targetSheet =
+      (activeSheetId ? localSheets.find((s) => s.id === activeSheetId) : undefined) ??
+      sortedSheets.at(0);
+
+    if (targetSheet) {
+      setCurrentId(targetSheet.id);
+      setRawText(normalizeChordProTagsSyntax(targetSheet.content));
+      setSongCustomVoicings(targetSheet.customVoicings ?? {});
+      setSongPlayMode(targetSheet.playMode ?? 'strum');
+      setSongPatternId(targetSheet.strumPatternId ?? 'island');
+      setSongPickPatternId(targetSheet.pickPatternId ?? 'pick-forward');
+    }
+  }, [hasHydrated, localSheets, activeSheetId]);
 
   // Карта отложенного удаления песен: { [sheetId]: remainingSeconds (5..0) }
   const [pendingDeletes, setPendingDeletes] = useState<Record<string, number>>({});
@@ -226,6 +301,58 @@ export function ChordProViewerView(): ReactNode {
     });
   };
 
+  // Отложенное удаление тега из всех песен с возможностью отмены (5 секунд)
+  useEffect(() => {
+    const activeTags = Object.keys(pendingTagDeletes);
+    if (activeTags.length === 0) return;
+
+    const timer = window.setInterval(() => {
+      setPendingTagDeletes((prev) => {
+        const next: Record<string, number> = {};
+        const finishedTags: string[] = [];
+
+        for (const [tag, sec] of Object.entries(prev)) {
+          if (sec <= 1) finishedTags.push(tag);
+          else next[tag] = sec - 1;
+        }
+
+        if (finishedTags.length > 0) {
+          const state = useAppStore.getState();
+          for (const tagToDel of finishedTags) {
+            for (const sheet of state.localSheets) {
+              const cleaned = removeTagFromChordPro(sheet.content, tagToDel);
+              if (cleaned !== sheet.content) {
+                upsertLocalSheet({ ...sheet, content: cleaned });
+              }
+            }
+            setRawText((prevRaw) => removeTagFromChordPro(prevRaw, tagToDel));
+            setSelectedTagFilter((curr) =>
+              curr && curr.toLowerCase() === tagToDel.toLowerCase() ? null : curr,
+            );
+          }
+        }
+
+        return next;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [pendingTagDeletes, upsertLocalSheet]);
+
+  const scheduleDeleteTag = (tag: string): void => {
+    setPendingTagDeletes((prev) => ({ ...prev, [tag]: 5 }));
+  };
+
+  const cancelDeleteTag = (tag: string): void => {
+    setPendingTagDeletes((prev) => {
+      const next = { ...prev };
+      delete next[tag];
+      return next;
+    });
+  };
+
+  const allAvailableTags = useMemo(() => collectAllTagsFromSheets(localSheets), [localSheets]);
+
   // Закрытие всплывающей карточки аккорда по клику в любое пустое место
   useEffect(() => {
     if (!popupTarget) return;
@@ -280,21 +407,42 @@ export function ChordProViewerView(): ReactNode {
     return () => window.removeEventListener('keydown', onViewerHotkeys);
   }, [isFullscreen]);
 
+  // Блокирует прокрутку подложки, пока открыт полноэкранный слой на телефоне
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreen]);
+
+  /**
+   * Переключает полноэкранный режим партитуры с нативным API и CSS-фолбэком для телефонов.
+   */
   const toggleFullscreenMode = async (): Promise<void> => {
     if (!isFullscreen) {
       setIsFullscreen(true);
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
       try {
-        if (document.documentElement.requestFullscreen) {
-          await document.documentElement.requestFullscreen();
+        if (docEl.requestFullscreen) {
+          await docEl.requestFullscreen();
+        } else if (docEl.webkitRequestFullscreen) {
+          await docEl.webkitRequestFullscreen();
         }
       } catch {
-        // На iPhone/iPad Safari нативный requestFullscreen может быть недоступен — сработает CSS-режим fixed inset-0
+        // На мобильных браузерах работает CSS-режим fixed inset-0
       }
     } else {
       setIsFullscreen(false);
+      const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
           await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
         }
       } catch {
         // Игнорируем ошибку выхода
@@ -302,34 +450,55 @@ export function ChordProViewerView(): ReactNode {
     }
   };
 
-  // Автоскролл с регулируемой скоростью до середины последней строки песни
+  // Автоскролл с шагом >= 1px (не теряется на мобильных экранах с дробным DPR)
   useEffect(() => {
     if (!autoScroll) {
       void screenWakeLock.release();
       return;
     }
     void screenWakeLock.request();
-    const delayMs = Math.max(12, Math.round(95 - scrollSpeed * 8));
-    const timer = window.setInterval(() => {
+
+    const pxPerSec = (10 + scrollSpeed * 7) * 0.5;
+    let carryPx = 0;
+    let lastTs = performance.now();
+    let rafId = 0;
+
+    const stepScroll = (now: number): void => {
+      const dtSec = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
       const lastEl = lastLyricLineRef.current;
       if (lastEl) {
         const rect = lastEl.getBoundingClientRect();
         const lineCenterY = rect.top + rect.height / 2;
-        const viewportCenterY = window.innerHeight / 2;
-        if (lineCenterY <= viewportCenterY) {
+        if (lineCenterY <= window.innerHeight / 2) {
           setAutoScroll(false);
           return;
         }
       }
 
-      if (isFullscreen && sheetContainerRef.current) {
-        sheetContainerRef.current.scrollBy({ top: 1, behavior: 'auto' });
-      } else {
-        window.scrollBy({ top: 1, behavior: 'auto' });
+      carryPx += pxPerSec * dtSec;
+      const wholePx = Math.floor(carryPx);
+      if (wholePx >= 1) {
+        carryPx -= wholePx;
+        const box = sheetContainerRef.current;
+        if (isFullscreen && box) {
+          const before = box.scrollTop;
+          box.scrollTop = before + wholePx;
+          if (box.scrollTop === before) {
+            window.scrollBy(0, wholePx);
+          }
+        } else {
+          window.scrollBy(0, wholePx);
+        }
       }
-    }, delayMs);
+
+      rafId = requestAnimationFrame(stepScroll);
+    };
+
+    rafId = requestAnimationFrame(stepScroll);
     return () => {
-      window.clearInterval(timer);
+      cancelAnimationFrame(rafId);
       void screenWakeLock.release();
     };
   }, [autoScroll, scrollSpeed, isFullscreen]);
@@ -371,8 +540,17 @@ export function ChordProViewerView(): ReactNode {
   };
 
   const handleTextChange = (nextText: string): void => {
-    setRawText(nextText);
-    saveCurrentSheetState({ text: nextText });
+    const normalized = normalizeChordProTagsSyntax(nextText);
+    setRawText(normalized);
+    saveCurrentSheetState({ text: normalized });
+  };
+
+  const handleApplyTransposeAndCapo = (): void => {
+    if (transpose === 0) return;
+    const updatedText = applyTransposeAndCapoToSongText(rawText, transpose, 0);
+    setTranspose(0);
+    setPopupTarget(null);
+    handleTextChange(updatedText);
   };
 
   const parsedLines = useMemo(() => parseChordProContent(rawText, transpose), [rawText, transpose]);
@@ -568,29 +746,36 @@ export function ChordProViewerView(): ReactNode {
     jamRhythmEngine.setMetronomeEnabled(next);
   };
 
-  // Поиск и ранжирование в блоке "Мои песни" (заголовок важнее текста, звёздочка выше при равном совпадении)
+  // Поиск и фильтрация в блоке "Мои песни" с учётом выбранного тега
   const filteredMySongs = useMemo(() => {
     const orderMap = new Map<string, number>();
     for (const [idx, id] of initialOrderRef.current.entries()) {
       orderMap.set(id, idx);
     }
 
+    const byTag = selectedTagFilter
+      ? localSheets.filter((sheet) =>
+          extractChordProMetadata(sheet.content).tags.some(
+            (tItem) => tItem.toLowerCase() === selectedTagFilter.toLowerCase(),
+          ),
+        )
+      : localSheets;
+
     const q = songSearchQuery.trim().toLowerCase();
     if (!q) {
-      return [...localSheets].sort((a, b) => {
+      return [...byTag].sort((a, b) => {
         const idxA = orderMap.get(a.id) ?? 9999;
         const idxB = orderMap.get(b.id) ?? 9999;
         return idxA - idxB;
       });
     }
 
-    const scored = localSheets
+    const scored = byTag
       .map((sheet) => {
         const titleMatch = sheet.title.toLowerCase().includes(q);
         const bodyMatch = sheet.content.toLowerCase().includes(q);
         if (!titleMatch && !bodyMatch) return null;
 
-        // Приоритет: 1 — совпадение в заголовке, 0 — только в тексте
         const matchRank = titleMatch ? 1 : 0;
         const starRank = sheet.isStarred ? 1 : 0;
         return { sheet, matchRank, starRank };
@@ -606,7 +791,7 @@ export function ChordProViewerView(): ReactNode {
     });
 
     return scored.map((s) => s.sheet);
-  }, [localSheets, songSearchQuery]);
+  }, [localSheets, songSearchQuery, selectedTagFilter]);
 
   const visibleMySongs =
     songSearchQuery.trim().length > 0 || showAllSongs
@@ -667,47 +852,43 @@ export function ChordProViewerView(): ReactNode {
 
   const handleExportAllZip = (): void => {
     if (localSheets.length === 0) return;
-    const archiveEntries: Record<string, Uint8Array> = {};
-    localSheets.forEach((sheet, idx) => {
-      const safeName = `${idx + 1}_${sheet.title.replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, '_')}.cho`;
-      archiveEntries[safeName] = strToU8(sheet.content);
+    const zipped = buildSongsZipArchive(localSheets, {
+      mapTagsToFolders: zipTagsAsFolders,
     });
-    const zipped = zipSync(archiveEntries, { level: 6 });
-    const blob = new Blob(Array.of(zipped), { type: 'application/zip' });
+    const strictBytes = new Uint8Array(zipped);
+    const blob = new Blob(Array.of(strictBytes), { type: 'application/zip' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = 'ukechords-songs.zip';
     link.click();
     URL.revokeObjectURL(url);
+    setShowZipExportSettings(false);
   };
 
   const handleImportAllZip = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.item(0);
     if (!file) return;
+    e.target.value = '';
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const unpacked = unzipSync(bytes);
-    const now = Date.now();
-    const imported: LocalSheetItem[] = [];
-
-    for (const [filename, contentBytes] of Object.entries(unpacked)) {
-      if (filename.endsWith('/')) continue;
-      const text = strFromU8(contentBytes);
-      const id = crypto.randomUUID();
-      const title = extractSongTitle(text, filename.replace(/\.(cho|txt|crd)$/i, ''));
-      initialOrderRef.current.push(id);
-      imported.push({
-        id,
-        title,
-        content: text,
-        updatedAt: now,
-        lastOpenedAt: now,
-        isStarred: false,
-      });
-    }
+    const imported = parseSongsFromZipArchive(bytes, {
+      convertFoldersToTags: zipFolderAsTag,
+      archiveFileName: file.name,
+    });
 
     if (imported.length > 0) {
+      for (const item of imported) {
+        initialOrderRef.current = Array.of(item.id, ...initialOrderRef.current);
+      }
       importLocalSheetsBatch(imported);
+      const firstImported = imported.at(0);
+      if (firstImported) {
+        setCurrentId(firstImported.id);
+        setRawText(firstImported.content);
+        setTranspose(0);
+        setSongCustomVoicings({});
+      }
+      setShowZipImportSettings(false);
     }
   };
 
@@ -790,6 +971,32 @@ export function ChordProViewerView(): ReactNode {
     }
   };
 
+  const isPartyMode = viewerMode === 'party';
+  const zebraLines = isPartyMode ? partyZebraLines : authorZebraLines;
+  const toggleZebraLines = (): void => {
+    if (isPartyMode) {
+      setPartyZebraLines(!partyZebraLines);
+    } else {
+      setAuthorZebraLines(!authorZebraLines);
+    }
+  };
+  const barGrid = isPartyMode ? partyBarGrid : authorBarGrid;
+  const toggleBarGrid = (): void => {
+    if (isPartyMode) {
+      setPartyBarGrid(!partyBarGrid);
+    } else {
+      setAuthorBarGrid(!authorBarGrid);
+    }
+  };
+  const verseBlocks = isPartyMode ? partyVerseBlocks : authorVerseBlocks;
+  const toggleVerseBlocks = (): void => {
+    if (isPartyMode) {
+      setPartyVerseBlocks(!partyVerseBlocks);
+    } else {
+      setAuthorVerseBlocks(!authorVerseBlocks);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {isConvertingZip && (
@@ -801,100 +1008,176 @@ export function ChordProViewerView(): ReactNode {
         </div>
       )}
 
+      {/* Переключатель режимов интерфейса: Автор / Вечеринка */}
+      <div className="no-print flex items-center justify-between gap-2">
+        <div className="inline-flex rounded border border-border-subtle bg-bg-secondary p-0.5 font-code text-xs">
+          <button
+            type="button"
+            onClick={() => setViewerMode('author')}
+            className={`px-3 py-1 rounded cursor-pointer ${
+              !isPartyMode
+                ? 'bg-accent-purple text-bg-primary font-bold'
+                : 'text-fg-muted hover:text-fg-primary'
+            }`}
+          >
+            {t('viewer_mode_author')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewerMode('party')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded cursor-pointer ${
+              isPartyMode
+                ? 'bg-accent-orange text-bg-primary font-bold'
+                : 'text-fg-muted hover:text-fg-primary'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>{t('viewer_mode_party')}</span>
+          </button>
+        </div>
+      </div>
+
       <section className="no-print p-3.5 rounded border border-border-subtle bg-bg-secondary space-y-3">
         {/* Первая линия кнопок */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCreateNewSheet}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-green cursor-pointer"
-            >
-              <FilePlus className="w-3.5 h-3.5" />
-              <span>{t('viewer_new_song')}</span>
-            </button>
+            {!isPartyMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCreateNewSheet}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-green cursor-pointer"
+                >
+                  <FilePlus className="w-3.5 h-3.5" />
+                  <span>{t('viewer_new_song')}</span>
+                </button>
 
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>{t('viewer_import_file')}</span>
-              <input
-                type="file"
-                accept=".cho,.crd,.chopro,.txt,text/plain"
-                onChange={(e) => void handleFileImport(e)}
-                className="hidden"
-              />
-            </label>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{t('viewer_import_file')}</span>
+                  <input
+                    type="file"
+                    accept=".cho,.crd,.chopro,.txt,text/plain"
+                    onChange={(e) => void handleFileImport(e)}
+                    className="hidden"
+                  />
+                </label>
 
-            <button
-              type="button"
-              onClick={handleExportCho}
-              title={t('viewer_download_btn')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{t('viewer_download_btn')}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleExportCho}
+                  title={t('viewer_download_btn')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{t('viewer_download_btn')}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setShowConvertPanel(!showConvertPanel)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-accent-cyan hover:border-accent-cyan cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>{t('viewer_convert_btn')}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setShowConvertPanel(!showConvertPanel)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-accent-cyan hover:border-accent-cyan cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{t('viewer_convert_btn')}</span>
+                </button>
+              </>
+            )}
 
-            <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2.5 py-1.5 font-code text-xs">
-              <span className="text-fg-muted">{t('viewer_capo')}:</span>
-              <select
-                value={capoFret}
-                onChange={(e) => setCapoFret(Number(e.target.value))}
-                className="bg-bg-primary text-accent-orange font-bold outline-none cursor-pointer"
-              >
-                {Array.from({ length: 8 }, (_, idx) => (
-                  <option
-                    key={`capo-${idx}`}
-                    value={idx}
-                    className="bg-bg-secondary text-fg-primary"
-                  >
-                    {idx === 0 ? '0' : `${t('viewer_fret_word')} ${idx}`}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <div className="inline-flex flex-wrap items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2 py-1 font-code text-xs">
+              <div className="inline-flex items-center gap-1 pr-1.5 border-r border-border-subtle/70">
+                <span className="text-fg-muted">{t('viewer_capo')}:</span>
+                <select
+                  value={capoFret}
+                  onChange={(e) => setCapoFret(Number(e.target.value))}
+                  className="bg-bg-primary text-accent-orange font-bold outline-none cursor-pointer"
+                >
+                  {Array.from({ length: 8 }, (_, idx) => (
+                    <option
+                      key={`capo-${idx}`}
+                      value={idx}
+                      className="bg-bg-secondary text-fg-primary"
+                    >
+                      {idx === 0 ? '0' : `${t('viewer_fret_word')} ${idx}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="inline-flex items-center rounded border border-border-subtle bg-bg-primary font-code text-xs">
-              <button
-                type="button"
-                onClick={() => setTranspose((v) => v - 1)}
-                className="px-2.5 py-1.5 text-fg-secondary hover:text-accent-orange cursor-pointer"
-                title={t('viewer_transpose_down')}
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <span className="w-9 text-center text-accent-cyan font-bold select-none">
-                {transpose > 0 ? `+${transpose}` : transpose}
+              <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setTranspose((v) => v - 1)}
+                  className="px-1.5 py-0.5 text-fg-secondary hover:text-accent-orange cursor-pointer"
+                  title={t('viewer_transpose_down')}
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <span className="w-8 text-center text-accent-cyan font-bold select-none">
+                  {transpose > 0 ? `+${transpose}` : transpose}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTranspose((v) => v + 1)}
+                  className="px-1.5 py-0.5 text-fg-secondary hover:text-accent-orange cursor-pointer"
+                  title={t('viewer_transpose_up')}
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <span data-tip={t('viewer_apply_transpose_capo')} className="inline-flex">
+                <button
+                  type="button"
+                  disabled={transpose === 0}
+                  onClick={handleApplyTransposeAndCapo}
+                  aria-label={t('viewer_apply_transpose_capo')}
+                  className="p-1 rounded bg-accent-green text-bg-primary hover:opacity-90 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                </button>
               </span>
-              <button
-                type="button"
-                onClick={() => setTranspose((v) => v + 1)}
-                className="px-2.5 py-1.5 text-fg-secondary hover:text-accent-orange cursor-pointer"
-                title={t('viewer_transpose_up')}
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleSendSongToLooper}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-accent-orange text-bg-primary font-code text-xs font-bold hover:opacity-90 cursor-pointer"
-            >
-              <Repeat className="w-3.5 h-3.5" />
-              <span>{t('viewer_send_to_jam')}</span>
-            </button>
+            {!isPartyMode && (
+              <button
+                type="button"
+                onClick={handleSendSongToLooper}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-accent-orange text-bg-primary font-code text-xs font-bold hover:opacity-90 cursor-pointer"
+              >
+                <Repeat className="w-3.5 h-3.5" />
+                <span>{t('viewer_send_to_jam')}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {!isPartyMode && showConvertPanel && (
+          <div className="pt-2.5 border-t border-border-subtle/70 flex flex-wrap items-center justify-between gap-3 font-code text-xs">
+            <span className="text-fg-secondary">{t('viewer_convert_hint')}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleConvertCurrentToCho}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-purple text-bg-primary font-bold hover:opacity-90 cursor-pointer"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>{t('viewer_convert_current')}</span>
+              </button>
+
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan font-bold hover:bg-accent-cyan/20 cursor-pointer">
+                <Archive className="w-3.5 h-3.5" />
+                <span>{t('viewer_convert_zip')}</span>
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  onChange={(e) => void handleBatchConvertZip(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+        )}
 
         {/* Вторая линия кнопок: встроенный плеер, визуальный метроном */}
         <div className="pt-2.5 border-t border-border-subtle/70 flex flex-wrap items-center justify-between gap-2.5">
@@ -1060,136 +1343,93 @@ export function ChordProViewerView(): ReactNode {
           </div>
         </div>
 
-        {/* Третья компактная панель для мобильных и планшетов: Автоскролл + скорость, Размер шрифта, Высокий контраст, Во весь экран */}
-        <div className="pt-2.5 border-t border-border-subtle/70 flex flex-wrap items-center justify-between gap-2.5 font-code text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAutoScroll(!autoScroll)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${
-                autoScroll
-                  ? 'border-accent-green bg-accent-green/15 text-accent-green font-semibold'
-                  : 'border-border-subtle bg-bg-primary text-fg-primary'
-              }`}
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{t('viewer_autoscroll')}</span>
-            </button>
-
-            <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2 py-1">
-              <span className="text-fg-muted text-[11px]">{t('viewer_scroll_speed')}:</span>
-              <input
-                type="range"
-                min={1}
-                max={10}
-                value={scrollSpeed}
-                onChange={(e) => setScrollSpeed(Number(e.target.value))}
-                className="w-20 accent-accent-green cursor-pointer"
-              />
-              <span className="text-accent-green font-bold w-4 text-center">{scrollSpeed}</span>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2 py-1">
-              <span className="text-fg-muted text-[11px]">{t('viewer_font_size')}:</span>
-              <input
-                type="range"
-                min={12}
-                max={26}
-                value={lyricFontSize}
-                onChange={(e) => setLyricFontSize(Number(e.target.value))}
-                className="w-20 accent-accent-cyan cursor-pointer"
-              />
-              <span className="text-accent-cyan font-bold w-6 text-center">{lyricFontSize}</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setHighContrast(!highContrast)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${
-                highContrast
-                  ? 'border-white bg-black text-white font-bold'
-                  : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan'
-              }`}
-            >
-              <Contrast className="w-3.5 h-3.5" />
-              <span>{t('viewer_high_contrast')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void toggleFullscreenMode()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary text-accent-purple hover:border-accent-purple font-semibold cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>{t('viewer_fullscreen')}</span>
-            </button>
-          </div>
-        </div>
-
-        {showConvertPanel && (
-          <div className="pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-3 font-code text-xs">
-            <span className="text-fg-secondary">{t('viewer_convert_hint')}</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleConvertCurrentToCho}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-purple text-bg-primary font-bold hover:opacity-90 cursor-pointer"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>{t('viewer_convert_current')}</span>
-              </button>
-
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan font-bold hover:bg-accent-cyan/20 cursor-pointer">
-                <Archive className="w-3.5 h-3.5" />
-                <span>{t('viewer_convert_zip')}</span>
-                <input
-                  type="file"
-                  accept=".zip,application/zip"
-                  onChange={(e) => void handleBatchConvertZip(e)}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-        )}
+        <ChordProToolbar
+          autoScroll={autoScroll}
+          onToggleAutoScroll={() => setAutoScroll(!autoScroll)}
+          scrollSpeed={scrollSpeed}
+          onChangeScrollSpeed={setScrollSpeed}
+          lyricFontSize={lyricFontSize}
+          onChangeLyricFontSize={setLyricFontSize}
+          highContrast={highContrast}
+          onToggleHighContrast={() => setHighContrast(!highContrast)}
+          uppercaseLyrics={uppercaseLyrics}
+          onToggleUppercaseLyrics={() => setUppercaseLyrics(!uppercaseLyrics)}
+          zebraLines={zebraLines}
+          onToggleZebraLines={toggleZebraLines}
+          barGrid={barGrid}
+          onToggleBarGrid={toggleBarGrid}
+          verseBlocks={verseBlocks}
+          onToggleVerseBlocks={toggleVerseBlocks}
+          onEnterFullscreen={() => void toggleFullscreenMode()}
+        />
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <section className="no-print p-3 rounded border border-border-subtle bg-bg-secondary flex flex-col space-y-2">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="font-code text-[11px] text-fg-muted">{t('viewer_source_label')}</span>
-            <button
-              type="button"
-              onClick={() => setShowSourceHelp(!showSourceHelp)}
-              title={t('viewer_source_help')}
-              className="text-accent-cyan hover:text-accent-purple cursor-pointer shrink-0"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-            </button>
-          </div>
+      <div className={`grid grid-cols-1 ${isPartyMode ? '' : 'lg:grid-cols-3'} gap-4`}>
+        {!isPartyMode && (
+          <section className="no-print p-3 rounded border border-border-subtle bg-bg-secondary flex flex-col space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="font-code text-[11px] text-fg-muted">
+                {t('viewer_source_label')}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowSongSettings(!showSongSettings)}
+                  data-tip={t('viewer_song_settings_title')}
+                  aria-label={t('viewer_song_settings_title')}
+                  className={`p-0.5 rounded cursor-pointer ${
+                    showSongSettings
+                      ? 'text-accent-purple'
+                      : 'text-fg-muted hover:text-accent-purple'
+                  }`}
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSourceHelp(!showSourceHelp)}
+                  data-tip={t('viewer_source_help')}
+                  aria-label={t('viewer_source_help')}
+                  className="text-accent-cyan hover:text-accent-purple cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
 
-          {showSourceHelp && (
-            <p className="p-2 rounded border border-accent-cyan/30 bg-bg-primary font-code text-[11px] text-fg-secondary leading-relaxed">
-              {t('viewer_source_help')}
-            </p>
-          )}
+            {showSongSettings && (
+              <SongMetadataPanel
+                rawText={rawText}
+                existingTags={allAvailableTags.map((item) => item.tag)}
+                onChangeText={handleTextChange}
+              />
+            )}
 
-          <textarea
-            value={rawText}
-            onChange={(e) => handleTextChange(e.target.value)}
-            rows={14}
-            className="w-full flex-1 p-3 rounded border border-border-subtle bg-bg-primary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan resize-none"
-          />
-        </section>
+            {showSourceHelp && (
+              <p className="p-2 rounded border border-accent-cyan/30 bg-bg-primary font-code text-[11px] text-fg-secondary leading-relaxed">
+                {t('viewer_source_help')}
+              </p>
+            )}
+
+            <textarea
+              value={rawText}
+              onChange={(e) => handleTextChange(e.target.value)}
+              rows={14}
+              className="w-full flex-1 p-3 rounded border border-border-subtle bg-bg-primary font-code text-xs text-fg-primary outline-none focus:border-accent-cyan resize-none"
+            />
+          </section>
+        )}
 
         {/* Область партитуры (Высокий контраст, Полноэкранный режим на телефоне/планшете и печать A4) */}
         <section
           ref={sheetContainerRef}
-          className={`lg:col-span-2 p-4 sm:p-6 rounded border space-y-3 relative print-bw-clean print-sheet-container ${
+          style={{
+            ['--print-lyric-size' as string]: `${Math.max(9, lyricFontSize - 3)}px`,
+            ['--print-chord-size' as string]: `${Math.max(8, lyricFontSize - 4)}px`,
+          }}
+          className={`${isPartyMode ? '' : 'lg:col-span-2'} p-4 sm:p-6 rounded border space-y-3 relative print-bw-clean print-sheet-container ${
             isFullscreen
-              ? 'fixed inset-0 z-50 overflow-y-auto rounded-none border-none p-4 sm:p-8'
+              ? 'fixed inset-0 z-50 h-[100dvh] overflow-y-auto overscroll-contain rounded-none border-none p-4 sm:p-8'
               : ''
           } ${
             highContrast
@@ -1203,7 +1443,7 @@ export function ChordProViewerView(): ReactNode {
                 <button
                   type="button"
                   onClick={() => void handleToggleSongPlay()}
-                  className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
+                  className={`px-2.5 py-1 rounded font-bold hover:opacity-90 cursor-pointer ${
                     isSongPlaying
                       ? 'bg-accent-red text-bg-primary'
                       : 'bg-accent-green text-bg-primary'
@@ -1217,38 +1457,93 @@ export function ChordProViewerView(): ReactNode {
                   className={`px-2 py-1 rounded border cursor-pointer ${
                     autoScroll
                       ? 'border-accent-green bg-accent-green/15 text-accent-green font-bold'
-                      : 'border-border-subtle bg-bg-primary text-fg-primary'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-green'
                   }`}
                 >
                   {t('viewer_autoscroll')} ({scrollSpeed})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLyricFontSize((s) => Math.max(12, s - 2))}
-                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                  onClick={() => setLyricFontSize(lyricFontSize - 2)}
+                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan cursor-pointer"
                 >
                   A-
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLyricFontSize((s) => Math.min(26, s + 2))}
-                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                  onClick={() => setLyricFontSize(lyricFontSize + 2)}
+                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan cursor-pointer"
                 >
                   A+
                 </button>
                 <button
                   type="button"
+                  onClick={toggleZebraLines}
+                  data-tip={t('viewer_zebra_lines')}
+                  aria-label={t('viewer_zebra_lines')}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    zebraLines
+                      ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan'
+                  }`}
+                >
+                  <Rows3 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleVerseBlocks}
+                  data-tip={t('viewer_verse_blocks')}
+                  aria-label={t('viewer_verse_blocks')}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    verseBlocks
+                      ? 'border-accent-green bg-accent-green/15 text-accent-green font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-green'
+                  }`}
+                >
+                  <Frame className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleBarGrid}
+                  data-tip={t('viewer_bar_grid')}
+                  aria-label={t('viewer_bar_grid')}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    barGrid
+                      ? 'border-accent-purple bg-accent-purple/15 text-accent-purple font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-purple'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setHighContrast(!highContrast)}
-                  className="px-2 py-1 rounded border border-border-subtle bg-bg-primary text-fg-primary cursor-pointer"
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    highContrast
+                      ? 'border-white bg-black text-white font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan'
+                  }`}
                 >
                   <Contrast className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUppercaseLyrics(!uppercaseLyrics)}
+                  aria-label={t('viewer_uppercase_hint')}
+                  className={`px-2 py-1 rounded border cursor-pointer ${
+                    uppercaseLyrics
+                      ? 'border-accent-orange bg-accent-orange/15 text-accent-orange font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-orange'
+                  }`}
+                >
+                  <span>A/a</span>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => void toggleFullscreenMode()}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-accent-red text-bg-primary font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-accent-red text-bg-primary font-bold hover:opacity-90 cursor-pointer"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
                 <span>{t('viewer_exit_fullscreen')}</span>
@@ -1279,19 +1574,23 @@ export function ChordProViewerView(): ReactNode {
                 <span />
               )}
 
-              <button
-                type="button"
-                onClick={() => window.print()}
-                title={t('viewer_print')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
-                  highContrast
-                    ? 'border-white/50 bg-[#000000] text-[#ffffff] hover:border-white'
-                    : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-purple'
-                }`}
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{t('viewer_print')}</span>
-              </button>
+              {!isPartyMode ? (
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  title={t('viewer_print')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
+                    highContrast
+                      ? 'border-white/50 bg-[#000000] text-[#ffffff] hover:border-white'
+                      : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-purple'
+                  }`}
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t('viewer_print')}</span>
+                </button>
+              ) : (
+                <span />
+              )}
             </div>
           )}
 
@@ -1306,15 +1605,28 @@ export function ChordProViewerView(): ReactNode {
                     key={`panel-chord-${chordSym}`}
                     className="inline-flex flex-col items-center print-bw-clean"
                   >
-                    <ChordDiagramSvg
-                      symbol={chordSym}
-                      voicing={voicing}
-                      tuningStrings={activeStrings}
-                      leftHanded={leftHanded}
-                      ultraCompact
-                      showLike
-                      highContrast={highContrast}
-                    />
+                    <div className="no-print flex flex-col items-center">
+                      <ChordDiagramSvg
+                        symbol={chordSym}
+                        voicing={voicing}
+                        tuningStrings={activeStrings}
+                        leftHanded={leftHanded}
+                        ultraCompact
+                        showLike
+                        highContrast={highContrast}
+                      />
+                    </div>
+                    <div className="hidden print:flex flex-col items-center print-bw-clean">
+                      <ChordDiagramSvg
+                        symbol={chordSym}
+                        voicing={voicing}
+                        tuningStrings={activeStrings}
+                        leftHanded={leftHanded}
+                        ultraCompact
+                        tightPrintLayout
+                        showLike={false}
+                      />
+                    </div>
                     {allVoicings.length > 1 && (
                       <div
                         className={`no-print mt-1 inline-flex items-center gap-1 font-code text-[10px] ${
@@ -1350,196 +1662,211 @@ export function ChordProViewerView(): ReactNode {
             </div>
           )}
 
-          {/* Текст песни с аккордами и всплывающей поверх текста карточкой */}
-          {(() => {
-            const firstContentLineIdx = parsedLines.findIndex((l) => l.type !== 'empty');
-            return parsedLines.map((line, lineIdx) => {
-              const isFirstLine = lineIdx === firstContentLineIdx;
-              const isLastLine = lineIdx === parsedLines.length - 1;
-
-              if (line.type === 'empty') {
-                return <div key={`empty-${lineIdx}`} className="h-3 print-empty-line" />;
-              }
-              if (line.type === 'meta') {
-                const localizedMetaKey =
-                  line.metaKey === 'key' ? t('viewer_meta_key_label') : line.metaKey;
-                return (
-                  <div
-                    key={`meta-${lineIdx}`}
-                    ref={isFirstLine ? firstSongLineRef : isLastLine ? lastLyricLineRef : undefined}
-                    style={{ fontSize: `${lyricFontSize + 2}px` }}
-                    className={`font-code font-bold ${
-                      highContrast ? 'text-[#ffffff]' : 'text-accent-purple'
-                    }`}
-                  >
-                    {line.metaKey === 'title'
-                      ? line.metaValue
-                      : `[${localizedMetaKey}: ${line.metaValue}]`}
-                  </div>
-                );
-              }
-              return (
-                <div
-                  key={`lyric-${lineIdx}`}
-                  ref={isFirstLine ? firstSongLineRef : isLastLine ? lastLyricLineRef : undefined}
-                  className="flex flex-wrap items-end leading-relaxed print-lyric-line"
-                >
-                  {line.segments.map((seg, segIdx) => {
-                    const displayChord = seg.chord ? applyCapoToChord(seg.chord, capoFret) : null;
-                    const activeCoords =
-                      isSongPlaying && activeSongChordIndex >= 0
-                        ? songChordSequence.at(activeSongChordIndex)
-                        : undefined;
-                    const isCurrentChord =
-                      activeCoords !== undefined &&
-                      activeCoords.lineIdx === lineIdx &&
-                      activeCoords.segIdx === segIdx;
-
-                    const isPopupOpenHere =
-                      popupTarget !== null &&
-                      popupTarget.lineIdx === lineIdx &&
-                      popupTarget.segIdx === segIdx &&
-                      displayChord !== null;
-
-                    return (
-                      <span
-                        key={`seg-${segIdx}`}
-                        className="relative inline-flex flex-col mr-0.5 print-lyric-line"
-                      >
-                        {isPopupOpenHere &&
-                          displayChord &&
-                          (() => {
-                            const { voicing, allVoicings, currentIndex } =
-                              resolveChordVoicingForSong(displayChord);
-                            if (!voicing) return null;
-
-                            return (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className={`no-print absolute bottom-full left-0 mb-1.5 z-50 p-2 rounded border shadow-2xl flex flex-col items-center ${
-                                  highContrast
-                                    ? 'border-white bg-[#000000] text-[#ffffff]'
-                                    : 'border-accent-purple bg-bg-secondary'
-                                }`}
-                              >
-                                <ChordDiagramSvg
-                                  symbol={displayChord}
-                                  voicing={voicing}
-                                  tuningStrings={activeStrings}
-                                  leftHanded={leftHanded}
-                                  compact
-                                  showLike
-                                  highContrast={highContrast}
-                                />
-                                {allVoicings.length > 1 && (
-                                  <div
-                                    className={`mt-1.5 inline-flex items-center gap-2 font-code text-xs ${
-                                      highContrast ? 'text-[#ffffff]' : 'text-fg-primary'
-                                    }`}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => cycleChordVoicingForSong(displayChord, -1)}
-                                      className={`p-0.5 rounded cursor-pointer ${
-                                        highContrast
-                                          ? 'bg-white/15 hover:bg-white/25'
-                                          : 'bg-bg-tertiary hover:text-accent-cyan'
-                                      }`}
-                                    >
-                                      <ChevronLeft className="w-3.5 h-3.5" />
-                                    </button>
-                                    <span className="font-bold">
-                                      {currentIndex + 1}/{allVoicings.length}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => cycleChordVoicingForSong(displayChord, 1)}
-                                      className={`p-0.5 rounded cursor-pointer ${
-                                        highContrast
-                                          ? 'bg-white/15 hover:bg-white/25'
-                                          : 'bg-bg-tertiary hover:text-accent-cyan'
-                                      }`}
-                                    >
-                                      <ChevronRight className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                        <span className="h-5 flex items-center print-chord-slot">
-                          {displayChord && (
-                            <button
-                              type="button"
-                              style={{ fontSize: `${Math.max(11, lyricFontSize - 1)}px` }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (isPopupOpenHere) {
-                                  setPopupTarget(null);
-                                } else {
-                                  setPopupTarget({ chord: displayChord, lineIdx, segIdx });
-                                }
-                              }}
-                              className={`font-code font-bold cursor-pointer px-1 rounded transition-colors print-chord-slot ${
-                                isCurrentChord
-                                  ? 'bg-accent-green text-bg-primary shadow-sm'
-                                  : highContrast
-                                    ? 'text-[#8be9fd] hover:text-[#ffb86c]'
-                                    : 'text-accent-cyan hover:text-accent-orange'
-                              }`}
-                            >
-                              {displayChord}
-                            </button>
-                          )}
-                        </span>
-                        <span
-                          style={{ fontSize: `${lyricFontSize}px` }}
-                          className={`font-code whitespace-pre print-lyric-text ${
-                            highContrast ? 'text-[#ffffff]' : 'text-fg-primary'
-                          }`}
-                        >
-                          {seg.text || ' '}
-                        </span>
-                      </span>
-                    );
-                  })}
-                </div>
-              );
-            });
-          })()}
+          <ChordProSheetRenderer
+            parsedLines={parsedLines}
+            capoFret={capoFret}
+            lyricFontSize={lyricFontSize}
+            highContrast={highContrast}
+            uppercaseLyrics={uppercaseLyrics}
+            zebraLines={zebraLines}
+            barGrid={barGrid}
+            verseBlocks={verseBlocks}
+            isSongPlaying={isSongPlaying}
+            activeCoords={
+              isSongPlaying && activeSongChordIndex >= 0
+                ? songChordSequence.at(activeSongChordIndex)
+                : undefined
+            }
+            popupTarget={popupTarget}
+            onTogglePopup={setPopupTarget}
+            resolveVoicing={resolveChordVoicingForSong}
+            onCycleVoicing={cycleChordVoicingForSong}
+            activeStrings={activeStrings}
+            leftHanded={leftHanded}
+            firstLineRef={firstSongLineRef}
+            lastLineRef={lastLyricLineRef}
+          />
         </section>
       </div>
-      {/* Нижний блок "Мои песни" — поиск во всю ширину, первые 15 песен и кнопка "Все песни" */}
+      {/* Нижний блок "Мои песни" — заголовок, теги, настройки импорта ZIP, поиск и список */}
       <section className="no-print p-4 rounded border border-border-subtle bg-bg-secondary space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-code text-xs font-bold text-accent-cyan">
-            {t('viewer_my_songs')} ({filteredMySongs.length})
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedTagFilter(null)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-code text-xs cursor-pointer transition-colors ${
+                selectedTagFilter === null
+                  ? 'border-accent-orange bg-accent-orange text-bg-primary font-bold'
+                  : 'border-accent-orange/45 bg-accent-orange/10 text-accent-orange hover:border-accent-orange'
+              }`}
+            >
+              <span>
+                {t('viewer_show_all_songs')} ({localSheets.length})
+              </span>
+            </button>
 
-          <div className="flex items-center gap-2">
-            {localSheets.length > 0 && (
+            {allAvailableTags.map(({ tag, count }) => {
+              const secLeft = pendingTagDeletes[tag];
+              const isPendingTagDel = secLeft !== undefined;
+              const isActiveFilter =
+                selectedTagFilter !== null && selectedTagFilter.toLowerCase() === tag.toLowerCase();
+
+              if (isPendingTagDel) {
+                return (
+                  <span
+                    key={`tag-del-${tag}`}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-accent-red/40 bg-accent-red/10 font-code text-[11px] text-fg-muted"
+                  >
+                    <span>
+                      {t('viewer_tag_deleted')} ({tag})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => cancelDeleteTag(tag)}
+                      className="text-accent-red font-bold hover:underline cursor-pointer"
+                    >
+                      {t('viewer_undo_delete')} ({secLeft})
+                    </button>
+                  </span>
+                );
+              }
+
+              return (
+                <span
+                  key={`tag-chip-${tag}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-code text-[11px] transition-colors ${
+                    isActiveFilter
+                      ? 'border-accent-purple bg-accent-purple text-bg-primary font-bold'
+                      : 'border-border-subtle bg-bg-primary text-fg-secondary hover:border-accent-purple'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTagFilter(isActiveFilter ? null : tag)}
+                    className="inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Tag className="w-3 h-3" />
+                    <span>
+                      {tag} ({count})
+                    </span>
+                  </button>
+                  {!isPartyMode && (
+                    <button
+                      type="button"
+                      onClick={() => scheduleDeleteTag(tag)}
+                      title="Удалить тег"
+                      className={`ml-0.5 cursor-pointer ${
+                        isActiveFilter
+                          ? 'text-bg-primary/80 hover:text-bg-primary'
+                          : 'text-fg-muted hover:text-accent-red'
+                      }`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+
+          {!isPartyMode && (
+            <div className="flex items-center gap-2">
+              {localSheets.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showZipExportSettings;
+                    setShowZipExportSettings(next);
+                    if (next) setShowZipImportSettings(false);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
+                    showZipExportSettings
+                      ? 'border-accent-purple bg-accent-purple/15 text-accent-purple font-bold'
+                      : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-purple'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>{t('viewer_export_zip')}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleExportAllZip}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-purple cursor-pointer"
+                onClick={() => {
+                  const next = !showZipImportSettings;
+                  setShowZipImportSettings(next);
+                  if (next) setShowZipExportSettings(false);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border font-code text-xs cursor-pointer ${
+                  showZipImportSettings
+                    ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                    : 'border-border-subtle bg-bg-tertiary text-fg-primary hover:border-accent-cyan'
+                }`}
               >
-                <Archive className="w-3.5 h-3.5" />
-                <span>{t('viewer_export_zip')}</span>
+                <FolderUp className="w-3.5 h-3.5" />
+                <span>{t('viewer_import_zip')}</span>
               </button>
-            )}
-            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer">
+            </div>
+          )}
+        </div>
+
+        {!isPartyMode && showZipExportSettings && localSheets.length > 0 && (
+          <div className="p-3 rounded border border-accent-purple/40 bg-bg-primary flex flex-wrap items-center justify-between gap-3 font-code text-xs">
+            <div className="space-y-1">
+              <div className="font-bold text-accent-purple">
+                {t('viewer_zip_export_settings_title')}
+              </div>
+              <label className="inline-flex items-center gap-2 text-fg-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={zipTagsAsFolders}
+                  onChange={(e) => setZipTagsAsFolders(e.target.checked)}
+                  className="accent-accent-purple cursor-pointer"
+                />
+                <span>{t('viewer_zip_tags_as_folders')}</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportAllZip}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-purple text-bg-primary font-bold hover:opacity-90 cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>{t('viewer_zip_export_confirm')}</span>
+            </button>
+          </div>
+        )}
+
+        {!isPartyMode && showZipImportSettings && (
+          <div className="p-3 rounded border border-accent-cyan/40 bg-bg-primary flex flex-wrap items-center justify-between gap-3 font-code text-xs">
+            <div className="space-y-1">
+              <div className="font-bold text-accent-cyan">
+                {t('viewer_zip_import_settings_title')}
+              </div>
+              <label className="inline-flex items-center gap-2 text-fg-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={zipFolderAsTag}
+                  onChange={(e) => setZipFolderAsTag(e.target.checked)}
+                  className="accent-accent-cyan cursor-pointer"
+                />
+                <span>{t('viewer_zip_folder_as_tag')}</span>
+              </label>
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent-cyan text-bg-primary font-bold hover:opacity-90 cursor-pointer">
               <FolderUp className="w-3.5 h-3.5" />
-              <span>{t('viewer_import_zip')}</span>
+              <span>{t('viewer_zip_import_confirm')}</span>
               <input
                 type="file"
-                accept=".zip,application/zip"
+                accept=".zip,application/zip,application/x-zip-compressed"
                 onChange={(e) => void handleImportAllZip(e)}
                 className="hidden"
               />
             </label>
           </div>
-        </div>
+        )}
 
         {localSheets.length > 0 && (
           <div className="relative w-full">
@@ -1645,14 +1972,16 @@ export function ChordProViewerView(): ReactNode {
                           {sh.title}
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => scheduleDeleteSheet(sh.id)}
-                          title="Удалить"
-                          className="text-fg-muted hover:text-accent-red ml-2 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!isPartyMode && (
+                          <button
+                            type="button"
+                            onClick={() => scheduleDeleteSheet(sh.id)}
+                            title="Удалить"
+                            className="text-fg-muted hover:text-accent-red ml-2 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

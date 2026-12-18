@@ -191,6 +191,10 @@ async function buildSingleHtml(): Promise<void> {
 
   const finalPath = path.join(outdir, 'index.html');
   await Bun.write(finalPath, standaloneHtml);
+  const ogSrc = Bun.file(path.join(process.cwd(), 'src', 'assets', 'og-preview.png'));
+  if (await ogSrc.exists()) {
+    await Bun.write(path.join(outdir, 'og-preview.png'), ogSrc);
+  }
 
   const sizeKb = (Buffer.byteLength(standaloneHtml, 'utf8') / 1024).toFixed(1);
   console.log(`✅ Сборка UkeChords завершена: dist/index.html (${sizeKb} KB)`);

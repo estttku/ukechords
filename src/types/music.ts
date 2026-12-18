@@ -73,6 +73,15 @@ export interface ProgressionAnalysisResult {
 }
 
 /**
+ * Компактная запись истории разборов без аппликатур и промежуточных расчётов.
+ */
+export interface AnalysisHistoryItem {
+  progression: string;
+  detectedKey: string;
+  timestamp: number;
+}
+
+/**
  * Сохраняемая в IndexedDB партитура в формате ChordPro или обычного текста.
  */
 export interface LocalSheetItem {
@@ -112,6 +121,27 @@ export interface FavoriteProgressionItem {
   tuningId: TuningId;
   bpm: number;
   createdAt: number;
+}
+
+/**
+ * Пользовательская типовая прогрессия в ступенях для раздела «Тональности».
+ */
+export interface CustomDegreeProgressionItem {
+  id: string;
+  name: string;
+  numerals: readonly string[];
+  description?: string;
+  mode?: 'major' | 'minor';
+}
+
+/**
+ * Пользовательская гамма / звукоряд для раздела «Гаммы».
+ */
+export interface CustomScaleItem {
+  id: string;
+  name: string;
+  intervals: readonly string[];
+  description?: string;
 }
 
 /**

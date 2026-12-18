@@ -536,7 +536,6 @@ export function AiTranscriptionPanel(): ReactNode {
   >;
 
   const subCheckboxes: Array<{ key: BoolPpKey; label: string; tip: string }> = Array.of(
-    { key: 'detectTempo', label: t('ai_pp_detect_tempo'), tip: t('ai_pp_desc_detect_tempo') },
     { key: 'noiseFilter', label: t('ai_pp_noise'), tip: t('ai_pp_desc_noise') },
     {
       key: 'mergeLegato',
@@ -573,17 +572,6 @@ export function AiTranscriptionPanel(): ReactNode {
   return (
     <div className="space-y-5 font-code text-xs">
       <AiTranscriptionGuide />
-
-      <div className="p-3.5 rounded border border-border-subtle bg-bg-primary flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Cpu className="w-4 h-4 text-accent-purple shrink-0" />
-          <span className="font-bold text-fg-primary">{t('ai_weights_title')}:</span>
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-accent-green font-semibold">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>{t('ai_weights_ready')}</span>
-        </span>
-      </div>
 
       <div className="p-4 rounded border border-border-subtle bg-bg-primary space-y-4">
         <div className="pb-3 border-b border-border-subtle flex flex-wrap items-center gap-2.5">
@@ -702,57 +690,70 @@ export function AiTranscriptionPanel(): ReactNode {
           </label>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-[0.85fr_1fr_1.15fr] gap-3">
-          <label className="space-y-1">
-            <span className="text-fg-muted flex justify-between gap-1">
-              <span className="truncate">{t('ai_onset_label')}:</span>
-              <strong className="text-accent-purple shrink-0">{onsetThreshold.toFixed(2)}</strong>
+        <div className="w-full p-3.5 rounded border border-accent-purple/40 bg-bg-secondary space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border-subtle/70">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-accent-purple shrink-0" />
+              <span className="font-bold text-fg-primary">{t('ai_weights_title')}</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-accent-green font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{t('ai_weights_ready')}</span>
             </span>
-            <input
-              type="range"
-              disabled={isTranscribing}
-              min={0.2}
-              max={0.85}
-              step={0.05}
-              value={onsetThreshold}
-              onChange={(e) => setOnsetThreshold(Number(e.target.value))}
-              className="w-full accent-accent-purple cursor-pointer disabled:opacity-50"
-            />
-          </label>
+          </div>
 
-          <label className="space-y-1">
-            <span className="text-fg-muted flex justify-between gap-1">
-              <span className="truncate">{t('ai_frame_label')}:</span>
-              <strong className="text-accent-cyan shrink-0">{frameThreshold.toFixed(2)}</strong>
-            </span>
-            <input
-              type="range"
-              disabled={isTranscribing}
-              min={0.15}
-              max={0.75}
-              step={0.05}
-              value={frameThreshold}
-              onChange={(e) => setFrameThreshold(Number(e.target.value))}
-              className="w-full accent-accent-cyan cursor-pointer disabled:opacity-50"
-            />
-          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-[0.85fr_1fr_1.15fr] gap-3">
+            <label className="space-y-1">
+              <span className="text-fg-muted flex justify-between gap-1">
+                <span className="truncate">{t('ai_onset_label')}:</span>
+                <strong className="text-accent-purple shrink-0">{onsetThreshold.toFixed(2)}</strong>
+              </span>
+              <input
+                type="range"
+                disabled={isTranscribing}
+                min={0.2}
+                max={0.85}
+                step={0.05}
+                value={onsetThreshold}
+                onChange={(e) => setOnsetThreshold(Number(e.target.value))}
+                className="w-full accent-accent-purple cursor-pointer disabled:opacity-50"
+              />
+            </label>
 
-          <label className="space-y-1">
-            <span className="text-fg-muted flex justify-between gap-1">
-              <span className="truncate">{t('ai_min_len_label')}:</span>
-              <strong className="text-accent-green shrink-0">{minNoteDurationMs} ms</strong>
-            </span>
-            <input
-              type="range"
-              disabled={isTranscribing}
-              min={30}
-              max={180}
-              step={5}
-              value={minNoteDurationMs}
-              onChange={(e) => setMinNoteDurationMs(Number(e.target.value))}
-              className="w-full accent-accent-green cursor-pointer disabled:opacity-50"
-            />
-          </label>
+            <label className="space-y-1">
+              <span className="text-fg-muted flex justify-between gap-1">
+                <span className="truncate">{t('ai_frame_label')}:</span>
+                <strong className="text-accent-cyan shrink-0">{frameThreshold.toFixed(2)}</strong>
+              </span>
+              <input
+                type="range"
+                disabled={isTranscribing}
+                min={0.15}
+                max={0.75}
+                step={0.05}
+                value={frameThreshold}
+                onChange={(e) => setFrameThreshold(Number(e.target.value))}
+                className="w-full accent-accent-cyan cursor-pointer disabled:opacity-50"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-fg-muted flex justify-between gap-1">
+                <span className="truncate">{t('ai_min_len_label')}:</span>
+                <strong className="text-accent-green shrink-0">{minNoteDurationMs} ms</strong>
+              </span>
+              <input
+                type="range"
+                disabled={isTranscribing}
+                min={30}
+                max={180}
+                step={5}
+                value={minNoteDurationMs}
+                onChange={(e) => setMinNoteDurationMs(Number(e.target.value))}
+                className="w-full accent-accent-green cursor-pointer disabled:opacity-50"
+              />
+            </label>
+          </div>
         </div>
 
         <div ref={generateSectionRef} className="pt-3 border-t border-border-subtle space-y-3">
@@ -927,6 +928,58 @@ export function AiTranscriptionPanel(): ReactNode {
           )}
         </div>
 
+        {/* Независимый блок определения/выбора темпа BPM (не отключается при выключении постобработки и связан с Авто BPM) */}
+        <div
+          className={`pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2 ${
+            isTranscribing ? 'opacity-45 pointer-events-none' : ''
+          }`}
+        >
+          <div className="inline-flex items-center gap-1.5">
+            <span className="font-bold text-accent-cyan">{t('ai_pp_detect_tempo')}</span>
+            <span
+              data-tip={t('ai_pp_desc_detect_tempo')}
+              className="text-fg-muted hover:text-accent-cyan cursor-help"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              disabled={isTranscribing}
+              onClick={handleToggleSharedBpmMode}
+              className={`px-2.5 py-1 rounded border cursor-pointer disabled:cursor-not-allowed ${
+                postProcess.customBpm === null
+                  ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
+                  : 'border-border-subtle bg-bg-secondary text-fg-muted hover:text-fg-primary'
+              }`}
+            >
+              {postProcess.customBpm === null
+                ? `${t('ai_quantize_bpm_auto')}${livePreviewResult ? `:${Math.round(livePreviewResult.bpm)}` : ''}`
+                : t('ai_quantize_bpm_manual')}
+            </button>
+
+            {postProcess.customBpm !== null && (
+              <input
+                type="text"
+                inputMode="numeric"
+                disabled={isTranscribing}
+                maxLength={3}
+                value={bpmText}
+                onChange={(e) => setBpmText(e.target.value.replace(/[^\d]/g, ''))}
+                onBlur={commitSharedBpmText}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-14 px-1.5 py-1 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange disabled:cursor-not-allowed"
+              />
+            )}
+          </div>
+        </div>
+
         <div className="pt-3 border-t border-border-subtle space-y-2.5">
           <div ref={postProcessSectionRef} className="inline-flex items-center gap-1.5">
             <label
@@ -997,49 +1050,6 @@ export function AiTranscriptionPanel(): ReactNode {
                           </span>
                         </label>
                       </div>
-
-                      {cb.key === 'detectTempo' &&
-                        postProcess.enabled &&
-                        postProcess.detectTempo && (
-                          <div
-                            className={`pl-5 flex items-center gap-1.5 text-[11px] ${
-                              isTranscribing ? 'opacity-45 pointer-events-none' : ''
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              disabled={isTranscribing}
-                              onClick={handleToggleSharedBpmMode}
-                              className={`px-2 py-0.5 rounded border cursor-pointer disabled:cursor-not-allowed ${
-                                postProcess.customBpm === null
-                                  ? 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan font-bold'
-                                  : 'border-border-subtle bg-bg-secondary text-fg-muted hover:text-fg-primary'
-                              }`}
-                            >
-                              {postProcess.customBpm === null
-                                ? `${t('ai_quantize_bpm_auto')}${livePreviewResult ? `:${Math.round(livePreviewResult.bpm)}` : ''}`
-                                : t('ai_quantize_bpm_manual')}
-                            </button>
-
-                            {postProcess.customBpm !== null && (
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                disabled={isTranscribing}
-                                maxLength={3}
-                                value={bpmText}
-                                onChange={(e) => setBpmText(e.target.value.replace(/[^\d]/g, ''))}
-                                onBlur={commitSharedBpmText}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.currentTarget.blur();
-                                  }
-                                }}
-                                className="w-14 px-1.5 py-0.5 rounded border border-border-subtle bg-bg-secondary text-center font-bold text-accent-orange outline-none focus:border-accent-orange disabled:cursor-not-allowed"
-                              />
-                            )}
-                          </div>
-                        )}
 
                       {cb.key === 'mergeLegato' &&
                         postProcess.enabled &&
