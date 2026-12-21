@@ -22,7 +22,7 @@ import {
 } from '../theory/chord-substitutions';
 import { getChromaticRoots } from '../theory/fretboard-math';
 import type { ChordVoicing } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 import { theoryWorkerClient } from '../workers/worker-client';
 
 /**
@@ -32,6 +32,7 @@ export function ChordsView(): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const leftHanded = useAppStore((s) => s.leftHanded);
   const root = useAppStore((s) => s.selectedChordRoot);
   const type = useAppStore((s) => s.selectedChordType);
@@ -40,12 +41,13 @@ export function ChordsView(): ReactNode {
   const toggleChordsGuide = useAppStore((s) => s.toggleChordsGuide);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);
   const [subMode, setSubMode] = useState<'library' | 'chart' | 'barre' | 'magic'>('library');
+  const [printTarget, setPrintTarget] = useState<'chart' | 'favorites'>('chart');
   const [omissionMode, setOmissionMode] = useState<VoicingOmissionMode>('standard');
   const [allowMutedStrings, setAllowMutedStrings] = useState(false);
   const [voicingsState, setVoicingsState] = useState<{
@@ -430,7 +432,13 @@ export function ChordsView(): ReactNode {
       )}
 
       {subMode === 'chart' && (
-        <ChordChartPanel tuningStrings={activeStrings} leftHanded={leftHanded} />
+        <div className={printTarget === 'favorites' ? 'no-print' : ''}>
+          <ChordChartPanel
+            tuningStrings={activeStrings}
+            leftHanded={leftHanded}
+            onBeforePrint={() => setPrintTarget('chart')}
+          />
+        </div>
       )}
 
       {subMode === 'barre' && (
@@ -441,8 +449,11 @@ export function ChordsView(): ReactNode {
         <ChordMagicPanel tuningStrings={activeStrings} leftHanded={leftHanded} />
       )}
 
-      <div className={subMode === 'chart' ? 'no-print' : ''}>
-        <FavoriteChordsSection leftHanded={leftHanded} />
+      <div className={subMode === 'chart' && printTarget !== 'favorites' ? 'no-print' : ''}>
+        <FavoriteChordsSection
+          leftHanded={leftHanded}
+          onBeforePrint={() => setPrintTarget('favorites')}
+        />
       </div>
     </div>
   );

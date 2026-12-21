@@ -12,7 +12,7 @@ import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
 import { buildProgressionFromDegrees } from '../theory/chord-substitutions';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 const KEY_TONICS = Array.of('C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db');
 
@@ -48,6 +48,7 @@ export function KeysView(): ReactNode {
   const leftHanded = useAppStore((s) => s.leftHanded);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const customDegreeProgressions = useAppStore((s) => s.customDegreeProgressions);
   const addCustomDegreeProgression = useAppStore((s) => s.addCustomDegreeProgression);
   const removeCustomDegreeProgression = useAppStore((s) => s.removeCustomDegreeProgression);
@@ -73,8 +74,8 @@ export function KeysView(): ReactNode {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);

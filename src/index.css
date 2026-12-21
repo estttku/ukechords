@@ -191,43 +191,17 @@ select:active {
   border-color: var(--border-subtle) !important;
 }
 
-/* Тематические всплывающие подсказки без резких системных рамок */
-[data-tip] {
-  position: relative;
-}
-[data-tip]:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
-  width: max-content;
-  max-width: 320px;
-  white-space: normal;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--bg-secondary);
-  color: var(--fg-primary);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
-  font-family: var(--font-mono);
-  font-size: calc(13px * var(--ui-font-mult));
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: left;
-  pointer-events: none;
+/* Убираем системную белую обводку и подсветку тапа на мобильных устройствах при клике по кнопкам и вкладкам */
+button,
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
 }
 
-[data-tip][data-tip-align="left"]:hover::after {
-  left: 0;
-  transform: none;
-}
-
-[data-tip][data-tip-align="right"]:hover::after {
-  left: auto;
-  right: 0;
-  transform: none;
+button:focus:not(:focus-visible),
+[role="button"]:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 @media print {

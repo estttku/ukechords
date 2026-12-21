@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from 'react';
 import { ukuleleSynth } from './audio/ukulele-synth';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { GlobalTooltipLayer } from './components/GlobalTooltipLayer';
 import { Header } from './components/Header';
 import { AnalyzerView } from './modules/AnalyzerView';
 import { ChordNamerView } from './modules/ChordNamerView';
@@ -16,7 +17,7 @@ import { setupTabHashSync } from './store/tab-hash-sync';
 import { useAppStore } from './store/use-app-store';
 import { generateChordVoicings } from './theory/chord-generator';
 import type { ModuleTab } from './types/music';
-import { getStandardTunings } from './utils/preset-toml';
+import { resolveTuningStrings } from './utils/preset-toml';
 
 const TAB_SHORTCUTS: readonly ModuleTab[] = Array.of(
   'dashboard',
@@ -49,8 +50,7 @@ export function App(): ReactNode {
       if (e.code === 'Space' && useAppStore.getState().activeTab === 'chords') {
         e.preventDefault();
         const st = useAppStore.getState();
-        const strings =
-          st.tuningId === 'custom' ? st.customStrings : getStandardTunings()[st.tuningId];
+        const strings = resolveTuningStrings(st.tuningId, st.customStrings, st.customTunings);
         const sym =
           st.selectedChordType === 'maj'
             ? st.selectedChordRoot
@@ -136,6 +136,7 @@ export function App(): ReactNode {
     <div className="min-h-screen flex flex-col bg-bg-primary text-fg-primary">
       <Header />
       <CommandPaletteModal />
+      <GlobalTooltipLayer />
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
         {renderActiveModule()}
       </main>

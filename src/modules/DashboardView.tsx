@@ -24,8 +24,8 @@ import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
 import type { ChordVoicing } from '../types/music';
 import { exportWorkspaceJson, parseWorkspaceBackupJson } from '../utils/db-backup';
 import {
-  getStandardTunings,
   parsePresetFromToml,
+  resolveTuningStrings,
   serializePresetToToml,
 } from '../utils/preset-toml';
 import { theoryWorkerClient } from '../workers/worker-client';
@@ -40,6 +40,8 @@ export function DashboardView(): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
+  const addCustomTuning = useAppStore((s) => s.addCustomTuning);
   const bpm = useAppStore((s) => s.bpm);
   const progressionInput = useAppStore((s) => s.progressionInput);
   const setProgressionInput = useAppStore((s) => s.setProgressionInput);
@@ -65,8 +67,8 @@ export function DashboardView(): ReactNode {
   const restoreFromBackup = useAppStore((s) => s.restoreFromBackup);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);
@@ -85,6 +87,7 @@ export function DashboardView(): ReactNode {
   const [incCustomRhythms, setIncCustomRhythms] = useState(false);
   const [incCustomDegreeProgs, setIncCustomDegreeProgs] = useState(false);
   const [incCustomScales, setIncCustomScales] = useState(false);
+  const [incCustomTunings, setIncCustomTunings] = useState(false);
 
   const showTempStatus = (msg: string): void => {
     setStatusMessage(msg);
@@ -112,7 +115,13 @@ export function DashboardView(): ReactNode {
       version: 1,
       title: 'UkeChords Preset',
       tuningId: incTuning ? tuningId : undefined,
-      customStrings: incTuning && tuningId === 'custom' ? customStrings : undefined,
+      customStrings:
+        incTuning && (tuningId === 'custom' || tuningId.startsWith('custom:'))
+          ? activeStrings
+          : undefined,
+      customTunings: incCustomTunings
+        ? customTunings.map((ct) => ({ name: ct.name, strings: ct.strings }))
+        : undefined,
       bpm: incBpm ? bpm : undefined,
       favoriteChords: incFavChords ? uniqueFavSymbols : undefined,
       favoriteProgressions: incFavProgs
@@ -174,16 +183,31 @@ export function DashboardView(): ReactNode {
       return false;
     }
     const importedParts: string[] = [];
+    if (parsed.customTunings && parsed.customTunings.length > 0) {
+      for (const ct of parsed.customTunings) {
+        addCustomTuning({ id: crypto.randomUUID(), name: ct.name, strings: ct.strings });
+      }
+      importedParts.push(
+        locale === 'ru'
+          ? `Своих строёв: ${parsed.customTunings.length}`
+          : `Custom tunings: ${parsed.customTunings.length}`,
+      );
+    }
+
+    const latestCustomTunings = useAppStore.getState().customTunings;
     const targetTuning = parsed.tuningId ?? tuningId;
     const targetStrings =
-      targetTuning === 'custom'
-        ? (parsed.customStrings ?? customStrings)
-        : getStandardTunings()[targetTuning];
+      parsed.customStrings ??
+      resolveTuningStrings(targetTuning, customStrings, latestCustomTunings);
 
     if (parsed.tuningId !== undefined) {
       if (parsed.tuningId === 'custom' && parsed.customStrings) {
         setCustomStrings(parsed.customStrings);
-      } else {
+        setTuningId('custom');
+      } else if (
+        !parsed.tuningId.startsWith('custom:') ||
+        latestCustomTunings.some((ct) => `custom:${ct.id}` === parsed.tuningId)
+      ) {
         setTuningId(parsed.tuningId);
       }
       importedParts.push(
@@ -310,6 +334,11 @@ export function DashboardView(): ReactNode {
       locale: state.locale,
       tuningId: state.tuningId,
       customStrings: state.customStrings,
+      customTunings: state.customTunings,
+      jamPlayMode: state.jamPlayMode,
+      jamPatternId: state.jamPatternId,
+      jamPickPatternId: state.jamPickPatternId,
+      recentSheetIds: state.recentSheetIds,
       leftHanded: state.leftHanded,
       bpm: state.bpm,
       uiFontScale: state.uiFontScale,
@@ -529,6 +558,15 @@ export function DashboardView(): ReactNode {
                   className="accent-accent-purple"
                 />
                 <span>{t('preset_include_custom_scales')}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={incCustomTunings}
+                  onChange={(e) => setIncCustomTunings(e.target.checked)}
+                  className="accent-accent-purple"
+                />
+                <span>{t('preset_include_custom_tunings')}</span>
               </label>
             </div>
 
@@ -816,8 +854,11 @@ export function DashboardView(): ReactNode {
                   barreToString: null,
                   score: 90,
                 };
-                const stringsForFav =
-                  fav.tuningId === 'custom' ? customStrings : getStandardTunings()[fav.tuningId];
+                const stringsForFav = resolveTuningStrings(
+                  fav.tuningId,
+                  customStrings,
+                  customTunings,
+                );
 
                 return (
                   <ChordDiagramSvg

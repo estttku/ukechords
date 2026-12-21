@@ -44,7 +44,9 @@ import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
 import { ChordProSheetRenderer } from '../components/ChordProSheetRenderer';
 import { ChordProToolbar } from '../components/ChordProToolbar';
 import { MetronomeControl } from '../components/MetronomeControl';
+import { type DropdownOptionItem, SearchableDropdown } from '../components/SearchableDropdown';
 import { SongMetadataPanel } from '../components/SongMetadataPanel';
+import { getRhythmPatternTooltip } from '../data/rhythm-descriptions';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
@@ -62,7 +64,7 @@ import {
 } from '../theory/chordpro-tags';
 import { buildSongsZipArchive, parseSongsFromZipArchive } from '../theory/chordpro-zip';
 import type { ChordVoicing } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 const OPEN_DEMO_SONG = `{title: Midnight Coding on the Shore (Original Demo)}
 {key: Am}
@@ -128,12 +130,14 @@ export function ChordProViewerView(): ReactNode {
   const setPartyVerseBlocks = useAppStore((s) => s.setViewerPartyVerseBlocks);
   const saveAnalysisResult = useAppStore((s) => s.saveAnalysisResult);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const recentSheetIds = useAppStore((s) => s.recentSheetIds);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);
@@ -351,7 +355,10 @@ export function ChordProViewerView(): ReactNode {
     });
   };
 
-  const allAvailableTags = useMemo(() => collectAllTagsFromSheets(localSheets), [localSheets]);
+  const allAvailableTags = useMemo(
+    () => collectAllTagsFromSheets(localSheets, recentSheetIds),
+    [localSheets, recentSheetIds],
+  );
 
   // Закрытие всплывающей карточки аккорда по клику в любое пустое место
   useEffect(() => {
@@ -1284,60 +1291,68 @@ export function ChordProViewerView(): ReactNode {
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2.5 py-1.5 font-code text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 font-code text-xs">
               <span className="text-fg-muted">
                 {songPlayMode === 'strum' ? t('jam_pattern') : t('jam_mode_pick')}:
               </span>
               {songPlayMode === 'strum' ? (
-                <select
+                <SearchableDropdown
+                  autoWidth
+                  options={Array.of<DropdownOptionItem>(
+                    ...customStrums.map((pat) => ({
+                      value: pat.id,
+                      label: `★ ${pat.name}`,
+                    })),
+                    ...REAL_STRUM_PATTERNS.map((pat) => ({
+                      value: pat.id,
+                      label: pat.name,
+                      tooltip: getRhythmPatternTooltip(pat.id, 'strum', locale),
+                    })),
+                  )}
                   value={songPatternId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
+                  onChange={(nextId) => {
                     setSongPatternId(nextId);
                     saveCurrentSheetState({ strumId: nextId });
                   }}
-                  className="bg-bg-primary text-accent-purple font-bold outline-none cursor-pointer max-w-[220px]"
-                >
-                  {customStrums.map((pat) => (
-                    <option
-                      key={pat.id}
-                      value={pat.id}
-                      className="bg-bg-secondary text-accent-green"
-                    >
-                      ★ {pat.name}
-                    </option>
-                  ))}
-                  {REAL_STRUM_PATTERNS.map((pat) => (
-                    <option key={pat.id} value={pat.id} className="bg-bg-secondary text-fg-primary">
-                      {pat.name}
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder={t('dropdown_search_placeholder')}
+                  triggerClassName="w-[225px] sm:w-[260px]"
+                  maxHeightClassName="max-h-72"
+                  triggerTooltip={(() => {
+                    const pat = REAL_STRUM_PATTERNS.find((p) => p.id === songPatternId);
+                    if (!pat) return undefined;
+                    const desc = getRhythmPatternTooltip(pat.id, 'strum', locale);
+                    return desc ? `${pat.name}\n\n${desc}` : pat.name;
+                  })()}
+                />
               ) : (
-                <select
+                <SearchableDropdown
+                  autoWidth
+                  options={Array.of<DropdownOptionItem>(
+                    ...customPicks.map((pat) => ({
+                      value: pat.id,
+                      label: `★ ${pat.name}`,
+                    })),
+                    ...FINGERPICKING_PATTERNS.map((pat) => ({
+                      value: pat.id,
+                      label: pat.name,
+                      tooltip: getRhythmPatternTooltip(pat.id, 'pick', locale),
+                    })),
+                  )}
                   value={songPickPatternId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
+                  onChange={(nextId) => {
                     setSongPickPatternId(nextId);
                     saveCurrentSheetState({ pickId: nextId });
                   }}
-                  className="bg-bg-primary text-accent-cyan font-bold outline-none cursor-pointer max-w-[220px]"
-                >
-                  {customPicks.map((pat) => (
-                    <option
-                      key={pat.id}
-                      value={pat.id}
-                      className="bg-bg-secondary text-accent-green"
-                    >
-                      ★ {pat.name}
-                    </option>
-                  ))}
-                  {FINGERPICKING_PATTERNS.map((pat) => (
-                    <option key={pat.id} value={pat.id} className="bg-bg-secondary text-fg-primary">
-                      {pat.name}
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder={t('dropdown_search_placeholder')}
+                  triggerClassName="w-[225px] sm:w-[260px]"
+                  maxHeightClassName="max-h-72"
+                  triggerTooltip={(() => {
+                    const pat = FINGERPICKING_PATTERNS.find((p) => p.id === songPickPatternId);
+                    if (!pat) return undefined;
+                    const desc = getRhythmPatternTooltip(pat.id, 'pick', locale);
+                    return desc ? `${pat.name}\n\n${desc}` : pat.name;
+                  })()}
+                />
               )}
             </div>
           </div>

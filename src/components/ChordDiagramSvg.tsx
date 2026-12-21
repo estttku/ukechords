@@ -221,7 +221,15 @@ export function ChordDiagramSvg({
       <span
         className={`font-code font-bold leading-none print-chord-diagram-title ${
           highContrast ? 'text-[#ffffff]' : 'text-accent-cyan group-hover:text-accent-purple'
-        } ${ultraCompact ? 'text-[11px] mb-0' : compact ? 'text-xs sm:text-sm -mb-2' : 'text-xs sm:text-sm -mb-3'}`}
+        } ${
+          ultraCompact
+            ? 'text-[11px] mb-0'
+            : compact
+              ? symbol.length >= 7
+                ? 'text-[11px] -mb-2 pr-6'
+                : 'text-xs sm:text-sm -mb-2'
+              : 'text-xs sm:text-sm -mb-3'
+        }`}
       >
         {symbol}
       </span>

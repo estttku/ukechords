@@ -11,11 +11,13 @@ import { REAL_STRUM_PATTERNS } from '../audio/strum-patterns';
 import { screenWakeLock } from '../audio/wake-lock';
 import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
 import { MetronomeControl } from '../components/MetronomeControl';
+import { type DropdownOptionItem, SearchableDropdown } from '../components/SearchableDropdown';
+import { getRhythmPatternTooltip } from '../data/rhythm-descriptions';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { generateChordVoicings } from '../theory/chord-generator';
 import type { PickStep, StringIndex } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 const PRESET_CHORD_OPTIONS = Array.of(
   'C',
@@ -56,6 +58,7 @@ export function JamLooperView(): ReactNode {
   const lastAnalysis = useAppStore((s) => s.lastAnalysis);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const customStrums = useAppStore((s) => s.customStrums);
   const addCustomStrum = useAppStore((s) => s.addCustomStrum);
   const removeCustomStrum = useAppStore((s) => s.removeCustomStrum);
@@ -66,10 +69,14 @@ export function JamLooperView(): ReactNode {
   const setMetronomeSound = useAppStore((s) => s.setJamMetronomeSound);
   const metronomeVisual = useAppStore((s) => s.jamMetronomeVisual);
   const setMetronomeVisual = useAppStore((s) => s.setJamMetronomeVisual);
+  const playMode = useAppStore((s) => s.jamPlayMode);
+  const patternId = useAppStore((s) => s.jamPatternId);
+  const pickPatternId = useAppStore((s) => s.jamPickPatternId);
+  const setJamRhythmSelection = useAppStore((s) => s.setJamRhythmSelection);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);
@@ -91,9 +98,15 @@ export function JamLooperView(): ReactNode {
     }));
   });
 
-  const [playMode, setPlayMode] = useState<'strum' | 'pick'>('strum');
-  const [patternId, setPatternId] = useState<string>('island');
-  const [pickPatternId, setPickPatternId] = useState<string>('pick-forward');
+  const setPlayMode = (nextMode: 'strum' | 'pick'): void => {
+    setJamRhythmSelection({ playMode: nextMode });
+  };
+  const setPatternId = (nextId: string): void => {
+    setJamRhythmSelection({ patternId: nextId });
+  };
+  const setPickPatternId = (nextId: string): void => {
+    setJamRhythmSelection({ pickPatternId: nextId });
+  };
   const [showBuilder, setShowBuilder] = useState(false);
   const [builderName, setBuilderName] = useState('');
   const [customSteps, setCustomSteps] = useState<StrumDirection[]>(
@@ -477,52 +490,62 @@ export function JamLooperView(): ReactNode {
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-bg-primary border border-border-subtle rounded px-2.5 py-1.5 font-code text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 font-code text-xs">
               <span className="text-fg-muted">
                 {playMode === 'strum' ? t('jam_pattern') : t('jam_mode_pick')}:
               </span>
               {playMode === 'strum' ? (
-                <select
+                <SearchableDropdown
+                  autoWidth
+                  options={Array.of<DropdownOptionItem>(
+                    ...customStrums.map((pat) => ({
+                      value: pat.id,
+                      label: `★ ${pat.name}`,
+                    })),
+                    ...REAL_STRUM_PATTERNS.map((pat) => ({
+                      value: pat.id,
+                      label: pat.name,
+                      tooltip: getRhythmPatternTooltip(pat.id, 'strum', locale),
+                    })),
+                  )}
                   value={patternId}
-                  onChange={(e) => setPatternId(e.target.value)}
-                  className="bg-bg-primary text-accent-purple font-bold outline-none cursor-pointer max-w-[240px]"
-                >
-                  {customStrums.map((pat) => (
-                    <option
-                      key={pat.id}
-                      value={pat.id}
-                      className="bg-bg-secondary text-accent-green"
-                    >
-                      ★ {pat.name}
-                    </option>
-                  ))}
-                  {REAL_STRUM_PATTERNS.map((pat) => (
-                    <option key={pat.id} value={pat.id} className="bg-bg-secondary text-fg-primary">
-                      {pat.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setPatternId}
+                  searchPlaceholder={t('dropdown_search_placeholder')}
+                  triggerClassName="w-[235px] sm:w-[270px]"
+                  maxHeightClassName="max-h-72"
+                  triggerTooltip={(() => {
+                    const pat = REAL_STRUM_PATTERNS.find((p) => p.id === patternId);
+                    if (!pat) return undefined;
+                    const desc = getRhythmPatternTooltip(pat.id, 'strum', locale);
+                    return desc ? `${pat.name}\n\n${desc}` : pat.name;
+                  })()}
+                />
               ) : (
-                <select
+                <SearchableDropdown
+                  autoWidth
+                  options={Array.of<DropdownOptionItem>(
+                    ...customPicks.map((pat) => ({
+                      value: pat.id,
+                      label: `★ ${pat.name}`,
+                    })),
+                    ...FINGERPICKING_PATTERNS.map((pat) => ({
+                      value: pat.id,
+                      label: pat.name,
+                      tooltip: getRhythmPatternTooltip(pat.id, 'pick', locale),
+                    })),
+                  )}
                   value={pickPatternId}
-                  onChange={(e) => setPickPatternId(e.target.value)}
-                  className="bg-bg-primary text-accent-cyan font-bold outline-none cursor-pointer max-w-[240px]"
-                >
-                  {customPicks.map((pat) => (
-                    <option
-                      key={pat.id}
-                      value={pat.id}
-                      className="bg-bg-secondary text-accent-green"
-                    >
-                      ★ {pat.name}
-                    </option>
-                  ))}
-                  {FINGERPICKING_PATTERNS.map((pat) => (
-                    <option key={pat.id} value={pat.id} className="bg-bg-secondary text-fg-primary">
-                      {pat.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setPickPatternId}
+                  searchPlaceholder={t('dropdown_search_placeholder')}
+                  triggerClassName="w-[235px] sm:w-[270px]"
+                  maxHeightClassName="max-h-72"
+                  triggerTooltip={(() => {
+                    const pat = FINGERPICKING_PATTERNS.find((p) => p.id === pickPatternId);
+                    if (!pat) return undefined;
+                    const desc = getRhythmPatternTooltip(pat.id, 'pick', locale);
+                    return desc ? `${pat.name}\n\n${desc}` : pat.name;
+                  })()}
+                />
               )}
             </div>
 

@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { generateChordVoicings } from '../theory/chord-generator';
+import { inspectVoicingBadges } from '../theory/voicing-badges';
 import { getStandardTunings } from '../utils/preset-toml';
 import { ChordIntervalStrip } from './ChordIntervalStrip';
+import { MiniChordPianoSvg } from './MiniChordPianoSvg';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const HIGH_G = getStandardTunings()['high-g'];
@@ -173,5 +176,75 @@ describe(`[${INSTRUMENT_HASH_PREFIX}interval-strip] Алгоритм карто�
     const tealCardsCount = (octave2MMarkup.match(/border-accent-teal bg-accent-teal\/20/g) ?? [])
       .length;
     expect(tealCardsCount).toBe(2);
+  });
+
+  test('8. Глубокая перекрёстная проверка составных аккордов (Am7add11, Cmaj13, D9, G11): бейджи, мини-клавиатура и шкала интервалов 100% согласованы', () => {
+    const complexCases = Array.of('Am7add11', 'Cmaj13', 'D9', 'G11', 'F#m7b5', 'Bb13');
+
+    for (const sym of complexCases) {
+      const voicings = generateChordVoicings(sym, HIGH_G, 12, { omissionMode: 'all' });
+      expect(voicings.length).toBeGreaterThan(0);
+
+      for (const v of voicings.slice(0, 6)) {
+        const badges = inspectVoicingBadges(sym, v.frets, HIGH_G);
+        const hasAnyOmission = badges.some((b) => b.key !== 'inversion');
+        const pianoHtml = renderToStaticMarkup(
+          <MiniChordPianoSvg
+            chordSymbol={sym}
+            frets={v.frets}
+            tuningStrings={HIGH_G}
+            locale="ru"
+          />,
+        );
+        const stripHtml = renderToStaticMarkup(
+          <ChordIntervalStrip chordSymbol={sym} frets={v.frets} tuningStrings={HIGH_G} />,
+        );
+
+        // Если inspectVoicingBadges фиксирует пропуск любой ступени (в т.ч. 9-й, 11-й, 13-й),
+        // то мини-клавиатура обязана показать красный индикатор ✕ (и наоборот!)
+        if (hasAnyOmission) {
+          expect(pianoHtml).toContain('bg-accent-red');
+          expect(pianoHtml).toContain('>✕<');
+        } else {
+          expect(pianoHtml).toContain('bg-accent-green');
+          expect(pianoHtml).toContain('>✓<');
+        }
+        expect(stripHtml.length).toBeGreaterThan(100);
+      }
+    }
+  });
+
+  test('9. Инвариант строгого порядка бейджей по теории музыки для 12 тоник и альтерированных аккордов (13b9#11, 7#9b13, m7add11)', () => {
+    const roots = Array.of('C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B');
+    const suffixes = Array.of('13b9#11', '7#9b13', 'm7add11', 'maj13');
+    const canonicalOrder = Array.of(
+      'no-root',
+      'inversion',
+      'no-fifth',
+      'no-third',
+      'no-seventh',
+      'no-ninth',
+      'no-eleventh',
+      'no-thirteenth',
+      'no-sixth',
+      'no-second',
+      'no-fourth',
+    );
+
+    for (const r of roots) {
+      for (const suf of suffixes) {
+        const sym = `${r}${suf}`;
+        const voicings = generateChordVoicings(sym, HIGH_G, 12, { omissionMode: 'all' });
+        for (const v of voicings.slice(0, 4)) {
+          const badges = inspectVoicingBadges(sym, v.frets, HIGH_G);
+          let lastRank = -1;
+          for (const b of badges) {
+            const rank = canonicalOrder.indexOf(b.key);
+            expect(rank).toBeGreaterThan(lastRank);
+            lastRank = rank;
+          }
+        }
+      }
+    }
   });
 });

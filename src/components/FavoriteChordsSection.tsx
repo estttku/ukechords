@@ -3,11 +3,12 @@ import { type ReactNode, useMemo } from 'react';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import type { ChordVoicing, FavoriteChordItem, TuningId } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 import { ChordDiagramSvg } from './ChordDiagramSvg';
 
 interface FavoriteChordsSectionProps {
   leftHanded: boolean;
+  onBeforePrint?: () => void;
 }
 
 /**
@@ -23,20 +24,35 @@ function classifyFavoriteGroup(symbol: string): 'major' | 'minor' | 'seventh' | 
 /**
  * Отображает избранные аккорды по строям и категориям с поддержкой печати A4.
  */
-export function FavoriteChordsSection({ leftHanded }: FavoriteChordsSectionProps): ReactNode {
+export function FavoriteChordsSection({
+  leftHanded,
+  onBeforePrint,
+}: FavoriteChordsSectionProps): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const favorites = useAppStore((s) => s.favorites);
   const { t } = createTranslator(locale);
 
   const favoritesByTuning = useMemo(() => {
-    const tuningOrder: TuningId[] = Array.of('high-g', 'low-g', 'baritone', 'd-tuning', 'custom');
-    const tuningLabels: Record<TuningId, string> = {
-      'high-g': t('tuning_high_g'),
-      'low-g': t('tuning_low_g'),
-      baritone: t('tuning_baritone'),
-      'd-tuning': t('tuning_d_tuning'),
-      custom: t('tuning_custom'),
+    const baseOrder: TuningId[] = Array.of('high-g', 'low-g', 'baritone', 'd-tuning', 'custom');
+    const customIds = customTunings.map((ct) => `custom:${ct.id}` as TuningId);
+    const extraFavoriteTunings = Array.from(new Set(favorites.map((f) => f.tuningId))).filter(
+      (id) => !baseOrder.includes(id) && !customIds.includes(id),
+    );
+
+    const tuningOrder: TuningId[] = Array.of(...baseOrder, ...customIds, ...extraFavoriteTunings);
+
+    const resolveTuningTitle = (tId: TuningId): string => {
+      if (tId === 'high-g') return t('tuning_high_g');
+      if (tId === 'low-g') return t('tuning_low_g');
+      if (tId === 'baritone') return t('tuning_baritone');
+      if (tId === 'd-tuning') return t('tuning_d_tuning');
+      if (tId.startsWith('custom:')) {
+        const found = customTunings.find((ct) => `custom:${ct.id}` === tId);
+        if (found) return `${found.name} (${found.strings.join('-')})`;
+      }
+      return `${t('tuning_custom')} (${customStrings.join('-')})`;
     };
 
     return tuningOrder
@@ -57,17 +73,17 @@ export function FavoriteChordsSection({ leftHanded }: FavoriteChordsSectionProps
           subGroups.at(idx)?.items.push(fav);
         }
 
-        const stringsForTuning = tId === 'custom' ? customStrings : getStandardTunings()[tId];
+        const stringsForTuning = resolveTuningStrings(tId, customStrings, customTunings);
 
         return {
           tuningId: tId,
-          tuningTitle: tuningLabels[tId],
+          tuningTitle: resolveTuningTitle(tId),
           stringsForTuning,
           groups: subGroups.filter((g) => g.items.length > 0),
         };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [favorites, customStrings, t]);
+  }, [favorites, customStrings, customTunings, t]);
 
   return (
     <section className="p-3 rounded border border-border-subtle bg-bg-secondary space-y-4 print-bw-clean">
@@ -78,11 +94,14 @@ export function FavoriteChordsSection({ leftHanded }: FavoriteChordsSectionProps
         {favorites.length > 0 && (
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              onBeforePrint?.();
+              window.setTimeout(() => window.print(), 0);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-border-subtle bg-bg-tertiary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>{t('chords_print_favorites')}</span>
+            <span>{t('viewer_print')}</span>
           </button>
         )}
       </div>

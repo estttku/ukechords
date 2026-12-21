@@ -1,7 +1,8 @@
-import { Note } from '@tonaljs/tonal';
-import { Volume2, X } from 'lucide-react';
+import { Interval, Note } from '@tonaljs/tonal';
+import { Guitar, Piano, Volume2, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
+import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { describeChordFullName, describeIntervalLabel } from '../theory/chord-substitutions';
 import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
@@ -122,6 +123,7 @@ export function ChordIntervalStrip({
   onClose,
 }: ChordIntervalStripProps): ReactNode {
   const locale = useAppStore((s) => s.locale);
+  const { t } = createTranslator(locale);
   const parsed = parseChordWithEnharmonicFallback(chordSymbol);
   if (parsed.empty || !parsed.tonic) {
     return null;
@@ -253,7 +255,55 @@ export function ChordIntervalStrip({
     nextAppendOffset += 1;
   }
 
-  const handlePlayScaleInterval = async (): Promise<void> => {
+  /**
+   * Вычисляет упорядоченный список MIDI-нот аккорда на мини-клавиатуре фортепиано.
+   */
+  const collectPianoMidis = (): number[] => {
+    const pianoBaseMidi = 60 + rootChroma;
+    const pianoMidis: number[] = [];
+    const occupied = new Set<number>();
+
+    parsed.intervals.forEach((iv, idx) => {
+      const n = parsed.notes.at(idx) ?? '';
+      const ch = Note.chroma(n);
+      if (ch === undefined) return;
+      const semi = Interval.semitones(iv);
+      const rawDist = semi !== undefined && semi >= 0 ? semi : (((ch - rootChroma) % 12) + 12) % 12;
+      let keyOff = rootChroma + rawDist;
+      while (keyOff >= 24) keyOff -= 12;
+      if (occupied.has(keyOff) && keyOff + 12 < 24) keyOff += 12;
+      occupied.add(keyOff);
+      pianoMidis.push(60 + keyOff);
+    });
+
+    return pianoMidis.length > 0 ? pianoMidis.sort((a, b) => a - b) : Array.of(pianoBaseMidi);
+  };
+
+  /**
+   * Воспроизводит полные интервалы аккорда с фортепиано по очереди.
+   */
+  const handlePlayPianoIntervals = async (): Promise<void> => {
+    const ordered = collectPianoMidis();
+    for (let idx = 0; idx < ordered.length; idx += 1) {
+      const m = ordered.at(idx) ?? 60 + rootChroma;
+      await ukuleleSynth.playFrequency(midiToFrequency(m), idx * 0.16, 0.28);
+    }
+  };
+
+  /**
+   * Воспроизводит полный аккорд с фортепиано быстрым перекатом (как боем на многострунном укулеле).
+   */
+  const handlePlayPianoChord = async (): Promise<void> => {
+    const ordered = collectPianoMidis();
+    await Promise.all(
+      ordered.map((m, idx) => ukuleleSynth.playFrequency(midiToFrequency(m), idx * 0.022, 0.45)),
+    );
+  };
+
+  /**
+   * Воспроизводит реальные ноты выбранной аппликатуры на укулеле по очереди.
+   */
+  const handlePlayUkuleleIntervals = async (): Promise<void> => {
     const notesToPlay =
       soundingMidis.length > 0
         ? Array.from(new Set(soundingMidis))
@@ -270,6 +320,13 @@ export function ChordIntervalStrip({
     }
   };
 
+  /**
+   * Воспроизводит всю аппликатуру аккорда на укулеле быстрым боем вниз.
+   */
+  const handlePlayUkuleleChord = async (): Promise<void> => {
+    await ukuleleSynth.playChordVoicing(frets, tuningStrings, 'down', 0.022);
+  };
+
   const subtitleText =
     isRootless || isInversion
       ? locale === 'ru'
@@ -280,8 +337,8 @@ export function ChordIntervalStrip({
         : 'Semitone intervals from root';
 
   return (
-    <section className="no-print p-3.5 rounded border border-accent-orange/50 bg-bg-secondary space-y-2.5 font-code text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="no-print relative p-3.5 rounded border border-accent-orange/50 bg-bg-secondary space-y-2.5 font-code text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
         <div className="flex items-center gap-2.5">
           <span className="px-2.5 py-1 rounded bg-accent-orange text-bg-primary font-bold shrink-0">
             {chordSymbol}
@@ -294,7 +351,7 @@ export function ChordIntervalStrip({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1">
           <MiniChordPianoSvg
             chordSymbol={chordSymbol}
             frets={frets}
@@ -302,21 +359,51 @@ export function ChordIntervalStrip({
             locale={locale}
           />
 
-          <button
-            type="button"
-            onClick={() => void handlePlayScaleInterval()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-accent-green/40 bg-accent-green/10 text-accent-green hover:bg-accent-green/20 cursor-pointer"
-          >
-            <Volume2 className="w-3.5 h-3.5" />
-            <span>{locale === 'ru' ? 'Прослушать интервалы' : 'Play Intervals'}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-1 shrink-0">
+            <button
+              type="button"
+              data-tip={t('chords_play_piano_intervals_tip')}
+              aria-label={t('chords_play_piano_intervals_tip')}
+              onClick={() => void handlePlayPianoIntervals()}
+              className="p-1.5 rounded border border-accent-cyan/45 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 cursor-pointer flex items-center justify-center"
+            >
+              <Piano className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-tip={t('chords_play_piano_chord_tip')}
+              aria-label={t('chords_play_piano_chord_tip')}
+              onClick={() => void handlePlayPianoChord()}
+              className="p-1.5 rounded border border-accent-cyan/45 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 cursor-pointer flex items-center justify-center"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-tip={t('chords_play_ukulele_intervals_tip')}
+              aria-label={t('chords_play_ukulele_intervals_tip')}
+              onClick={() => void handlePlayUkuleleIntervals()}
+              className="p-1.5 rounded border border-accent-green/45 bg-accent-green/10 text-accent-green hover:bg-accent-green/20 cursor-pointer flex items-center justify-center"
+            >
+              <Guitar className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-tip={t('chords_play_ukulele_chord_tip')}
+              aria-label={t('chords_play_ukulele_chord_tip')}
+              onClick={() => void handlePlayUkuleleChord()}
+              className="p-1.5 rounded border border-accent-green/45 bg-accent-green/10 text-accent-green hover:bg-accent-green/20 cursor-pointer flex items-center justify-center"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               title={locale === 'ru' ? 'Закрыть разбор' : 'Close'}
-              className="p-1 rounded border border-border-subtle bg-bg-primary text-fg-muted hover:text-accent-red hover:border-accent-red cursor-pointer"
+              className="absolute top-2 right-2 p-1 rounded border border-border-subtle bg-bg-primary text-fg-muted hover:text-accent-red hover:border-accent-red cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

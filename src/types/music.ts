@@ -14,9 +14,18 @@ export type ModuleTab =
   | 'trainer';
 
 /**
- * Идентификаторы поддерживаемых строев укулеле.
+ * Идентификаторы стандартных и сохранённых пользовательских строев укулеле.
  */
-export type TuningId = 'high-g' | 'low-g' | 'baritone' | 'd-tuning' | 'custom';
+export type TuningId = 'high-g' | 'low-g' | 'baritone' | 'd-tuning' | 'custom' | `custom:${string}`;
+
+/**
+ * Пользовательский именованный строй укулеле.
+ */
+export interface CustomTuningItem {
+  id: string;
+  name: string;
+  strings: readonly [string, string, string, string];
+}
 
 /**
  * Описание строя укулеле (4 струны от 4-й к 1-й в режиме правши).

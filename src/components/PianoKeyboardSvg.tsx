@@ -1,5 +1,5 @@
 import { Note } from '@tonaljs/tonal';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { midiToFrequency } from '../theory/fretboard-math';
 
@@ -80,7 +80,26 @@ export function PianoKeyboardSvg({
   const livePitchX = liveExactMidi !== null ? getExactPitchX(liveExactMidi) : null;
   const isLiveCentered =
     liveExactMidi !== null && Math.abs(liveExactMidi - Math.round(liveExactMidi)) <= 0.06;
+  const [clickedMidi, setClickedMidi] = useState<number | null>(null);
+  const clickTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+      }
+    };
+  }, []);
+
   const handlePress = (noteName: string, midi: number): void => {
+    setClickedMidi(midi);
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      setClickedMidi(null);
+    }, 140);
+
     if (playOnClick) {
       void ukuleleSynth.playFrequency(midiToFrequency(midi), 0, 0.32);
     }
@@ -104,6 +123,7 @@ export function PianoKeyboardSvg({
             const midi = (octave + 1) * 12 + semitone;
             const noteName = Note.fromMidiSharps(midi);
 
+            const isClicked = clickedMidi !== null && midi === clickedMidi;
             const isTarget = targetNotes.includes(noteName);
             const isActive = activeNote === noteName;
             const isCorrect = correctNote === noteName;
@@ -112,13 +132,13 @@ export function PianoKeyboardSvg({
             let fill = '#ffffff';
             if (isCorrect) fill = '#86efac';
             else if (isWrongSelected) fill = '#fca5a5';
-            else if (isActive) fill = '#fdba74';
+            else if (isClicked || isActive) fill = '#fdba74';
             else if (isTarget) fill = '#7dd3fc';
 
             return (
               <g
                 key={noteName}
-                onClick={() => handlePress(noteName, midi)}
+                onPointerDown={() => handlePress(noteName, midi)}
                 className="cursor-pointer"
               >
                 <rect
@@ -153,25 +173,26 @@ export function PianoKeyboardSvg({
             const midi = (octave + 1) * 12 + item.offset;
             const noteName = Note.fromMidiSharps(midi);
 
+            const isClicked = clickedMidi !== null && midi === clickedMidi;
             const isTarget = targetNotes.includes(noteName);
             const isActive = activeNote === noteName;
             const isCorrect = correctNote === noteName;
             const isWrongSelected = selectedNote === noteName && correctNote !== noteName;
 
             const isBlackHighlighted =
-              !whiteOnly && (isCorrect || isWrongSelected || isActive || isTarget);
+              !whiteOnly && (isCorrect || isWrongSelected || isClicked || isActive || isTarget);
             let fill = whiteOnly ? '#94a3b8' : '#1e293b';
             if (!whiteOnly) {
               if (isCorrect) fill = '#4ade80';
               else if (isWrongSelected) fill = '#f87171';
-              else if (isActive) fill = '#fb923c';
+              else if (isClicked || isActive) fill = '#fb923c';
               else if (isTarget) fill = '#c4b5fd';
             }
 
             return (
               <g
                 key={noteName}
-                onClick={() => {
+                onPointerDown={() => {
                   if (!whiteOnly) handlePress(noteName, midi);
                 }}
                 className={whiteOnly ? 'cursor-not-allowed' : 'cursor-pointer'}

@@ -165,14 +165,19 @@ export function normalizeChordProTagsSyntax(rawText: string): string {
 }
 
 /**
- * Собирает уникальный отсортированный список всех тегов по коллекции песен.
+ * Собирает уникальный список всех тегов по коллекции песен, сортируя их по частоте в последних 20 открытых песнях.
  */
 export function collectAllTagsFromSheets(
-  sheets: ReadonlyArray<{ content: string }>,
+  sheets: ReadonlyArray<{ id?: string; content: string }>,
+  recentSheetIds: readonly string[] = [],
 ): Array<{ tag: string; count: number }> {
-  const map = new Map<string, { tag: string; count: number }>();
+  const map = new Map<string, { tag: string; count: number; recentScore: number }>();
+  const sheetById = new Map<string, { content: string }>();
 
   for (const sheet of sheets) {
+    if (sheet.id) {
+      sheetById.set(sheet.id, sheet);
+    }
     const { tags } = extractChordProMetadata(sheet.content);
     for (const tag of tags) {
       const lower = tag.toLowerCase();
@@ -180,10 +185,38 @@ export function collectAllTagsFromSheets(
       if (existing) {
         existing.count += 1;
       } else {
-        map.set(lower, { tag, count: 1 });
+        map.set(lower, { tag, count: 1, recentScore: 0 });
       }
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => a.tag.localeCompare(b.tag));
+  // Подсчитываем частоту встречаемости тегов среди последних 20 просмотренных песен
+  const last20 = recentSheetIds.slice(0, 20);
+  last20.forEach((id, idx) => {
+    const sh = sheetById.get(id);
+    if (!sh) return;
+    const recencyWeight = 1 + (20 - idx) * 0.02;
+    const { tags } = extractChordProMetadata(sh.content);
+    for (const tag of tags) {
+      const entry = map.get(tag.toLowerCase());
+      if (entry) {
+        entry.recentScore += recencyWeight;
+      }
+    }
+  });
+
+  const hasRecentHistory = recentSheetIds.length > 0;
+  return Array.from(map.values())
+    .sort((a, b) => {
+      if (hasRecentHistory) {
+        if (Math.abs(b.recentScore - a.recentScore) > 0.001) {
+          return b.recentScore - a.recentScore;
+        }
+        if (b.count !== a.count) {
+          return b.count - a.count;
+        }
+      }
+      return a.tag.localeCompare(b.tag);
+    })
+    .map(({ tag, count }) => ({ tag, count }));
 }

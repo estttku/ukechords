@@ -36,8 +36,8 @@ export function LongFretboardSvg({
   const fretFontPx = Math.round((10 * uiFontScale) / 100);
   const nutWidth = 42;
   const fretWidth = 54;
-  const height = 146;
-  const topMargin = 24;
+  const height = 152;
+  const topMargin = 29;
   const bottomMargin = 24;
   const boardHeight = height - topMargin - bottomMargin;
   const totalWidth = nutWidth + fretCount * fretWidth + 16;
@@ -73,7 +73,7 @@ export function LongFretboardSvg({
             <g key={`fret-bg-${fretNum}`}>
               <text
                 x={cx}
-                y={14}
+                y={11}
                 textAnchor="middle"
                 style={{ fontSize: `${fretFontPx}px` }}
                 className="fill-fg-muted font-code"

@@ -21,6 +21,7 @@ import { VoicingBadgesLine } from './VoicingBadgesLine';
 interface ChordChartPanelProps {
   tuningStrings: readonly [string, string, string, string];
   leftHanded: boolean;
+  onBeforePrint?: () => void;
 }
 
 type ChartScopeId = 'min' | 'core' | 'easy' | 'ukulele' | 'all';
@@ -88,7 +89,11 @@ function resolveUkulelePreferredVoicing(
 /**
  * Отображает раздел «Таблица» с 5 наборами аккордов, стрелками < x/y > и верхней шкалой интервалов.
  */
-export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelProps): ReactNode {
+export function ChordChartPanel({
+  tuningStrings,
+  leftHanded,
+  onBeforePrint,
+}: ChordChartPanelProps): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const tuningId = useAppStore((s) => s.tuningId);
   const chartCustomVoicings = useAppStore((s) => s.chartCustomVoicings);
@@ -246,7 +251,10 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
 
         <button
           type="button"
-          onClick={() => window.print()}
+          onClick={() => {
+            onBeforePrint?.();
+            window.setTimeout(() => window.print(), 0);
+          }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border-subtle bg-bg-secondary font-code text-xs text-fg-primary hover:border-accent-cyan cursor-pointer"
         >
           <Printer className="w-3.5 h-3.5" />
@@ -378,7 +386,7 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
                 />
               )}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3">
                 {section.items.map((entry) => {
                   const storageKey = `${chartScope}_${tuningId}_${entry.symbol}`;
                   const savedFretsStr = chartCustomVoicings[storageKey];
@@ -410,7 +418,7 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
                           [section.id]: entry.symbol,
                         }))
                       }
-                      className={`px-1 py-2 rounded border flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
+                      className={`min-w-0 overflow-hidden px-1 py-2 rounded border flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
                         isSelected
                           ? 'border-accent-orange bg-accent-orange/10 ring-1 ring-accent-orange'
                           : 'border-border-subtle bg-bg-secondary hover:border-border-strong'
@@ -421,8 +429,8 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
                         {currentIndex + 1}/{totalCount}
                       </div>
 
-                      {/* Центральный ряд: крупные стрелки < и > по бокам между рамкой карточки и рамкой диаграммы */}
-                      <div className="w-full flex items-center justify-between gap-0.5">
+                      {/* Центральный ряд: стрелки < и > по бокам, адаптированные под ширину мобильного экрана */}
+                      <div className="w-full min-w-0 flex items-center justify-center gap-0.5">
                         {totalCount > 1 ? (
                           <button
                             type="button"
@@ -432,20 +440,22 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
                             }}
                             className="p-0.5 rounded text-fg-muted hover:bg-bg-tertiary hover:text-accent-cyan cursor-pointer shrink-0"
                           >
-                            <ChevronLeft className="w-5 h-5" />
+                            <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                           </button>
                         ) : (
-                          <span className="w-6 shrink-0" />
+                          <span className="w-4 sm:w-6 shrink-0" />
                         )}
 
-                        <ChordDiagramSvg
-                          symbol={entry.symbol}
-                          voicing={activeVoicing}
-                          tuningStrings={tuningStrings}
-                          leftHanded={leftHanded}
-                          compact
-                          showLike
-                        />
+                        <div className="min-w-0 flex-1 flex justify-center">
+                          <ChordDiagramSvg
+                            symbol={entry.symbol}
+                            voicing={activeVoicing}
+                            tuningStrings={tuningStrings}
+                            leftHanded={leftHanded}
+                            compact
+                            showLike
+                          />
+                        </div>
 
                         {totalCount > 1 ? (
                           <button
@@ -456,15 +466,15 @@ export function ChordChartPanel({ tuningStrings, leftHanded }: ChordChartPanelPr
                             }}
                             className="p-0.5 rounded text-fg-muted hover:bg-bg-tertiary hover:text-accent-cyan cursor-pointer shrink-0"
                           >
-                            <ChevronRight className="w-5 h-5" />
+                            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                           </button>
                         ) : (
-                          <span className="w-6 shrink-0" />
+                          <span className="w-4 sm:w-6 shrink-0" />
                         )}
                       </div>
 
                       <div className="mt-auto w-full flex flex-col items-center gap-1.5">
-                        <div className="min-h-[14px] flex items-center justify-center">
+                        <div className="min-h-[28px] flex items-start justify-center">
                           <VoicingBadgesLine
                             symbol={entry.symbol}
                             frets={activeVoicing.frets}

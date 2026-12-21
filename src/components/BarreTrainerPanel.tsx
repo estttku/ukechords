@@ -31,7 +31,7 @@ const BARRE_LOOKUP_QUALITIES: ReadonlyArray<{
 );
 
 /**
- * Отображает подвижные формы баррэ с подбором позиций по выбранному аккорду и интерактивным грифом.
+ * Отображает подвижные формы баррэ с подбором позиций по выбранному аккорду, опорной струне и грифу.
  */
 export function BarreTrainerPanel({
   tuningStrings,
@@ -40,7 +40,7 @@ export function BarreTrainerPanel({
   const locale = useAppStore((s) => s.locale);
   const { t } = createTranslator(locale);
 
-  const initialMatch = findBarrePositionsForChord('C', 'maj', tuningStrings, 9).at(0);
+  const initialMatch = findBarrePositionsForChord('C', 'maj', tuningStrings, 11).at(0);
   const [shapeIdx, setShapeIdx] = useState<number>(() => initialMatch?.shapeIndex ?? 0);
   const [fretShift, setFretShift] = useState<number>(() => initialMatch?.fretShift ?? 2);
   const [lookupRoot, setLookupRoot] = useState<string>('C');
@@ -52,7 +52,7 @@ export function BarreTrainerPanel({
     (Array.of(0, 0, 0, 0) as unknown as readonly [number, number, number, number]);
 
   const targetMatches = useMemo(
-    () => findBarrePositionsForChord(lookupRoot, lookupQuality, tuningStrings, 9),
+    () => findBarrePositionsForChord(lookupRoot, lookupQuality, tuningStrings, 11),
     [lookupRoot, lookupQuality, tuningStrings],
   );
 
@@ -62,7 +62,7 @@ export function BarreTrainerPanel({
   ): void => {
     setLookupRoot(nextRoot);
     setLookupQuality(nextQuality);
-    const firstMatch = findBarrePositionsForChord(nextRoot, nextQuality, tuningStrings, 9).at(0);
+    const firstMatch = findBarrePositionsForChord(nextRoot, nextQuality, tuningStrings, 11).at(0);
     if (firstMatch) {
       setShapeIdx(firstMatch.shapeIndex);
       setFretShift(firstMatch.fretShift);
@@ -77,7 +77,7 @@ export function BarreTrainerPanel({
   const rootChroma = instance ? (Note.chroma(instance.symbol.replace(/(?:m7|m|7)$/, '')) ?? 0) : 0;
 
   const fretboardMarkers = useMemo<HighlightedFretNote[]>(() => {
-    if (!instance) return [];
+    if (!instance || !shape) return [];
     return instance.voicing.frets.map((fret, strIdx) => {
       const openNote = tuningStrings[strIdx] ?? 'C4';
       const pitchClass = Note.pitchClass(getNoteAtFret(openNote, fret, false));
@@ -85,10 +85,10 @@ export function BarreTrainerPanel({
         stringIndex: strIdx,
         fret,
         label: pitchClass,
-        isRoot: Note.chroma(pitchClass) === rootChroma,
+        isRoot: strIdx === shape.anchorStringIndex || Note.chroma(pitchClass) === rootChroma,
       };
     });
-  }, [instance, tuningStrings, rootChroma]);
+  }, [instance, shape, tuningStrings, rootChroma]);
 
   if (!shape || !instance) {
     return null;
@@ -148,7 +148,8 @@ export function BarreTrainerPanel({
           <div className="flex flex-wrap gap-1.5">
             {targetMatches.map((match) => {
               const isCurrent = match.shapeIndex === shapeIdx && match.fretShift === fretShift;
-              const buttonLabel = `${match.preset.label} · ${t('magic_fret_word')} ${match.barreFret}`;
+              const stringNum = 4 - match.preset.anchorStringIndex;
+              const buttonLabel = `${match.preset.label} (${stringNum} ${t('magic_string_word')}) · ${t('magic_fret_word')} ${match.barreFret}`;
               return (
                 <button
                   key={`${match.preset.id}-${match.fretShift}`}
@@ -177,41 +178,58 @@ export function BarreTrainerPanel({
         </div>
       </div>
 
-      {/* Выбор базовой формы баррэ */}
-      <div className="flex flex-wrap gap-2">
-        {MOVABLE_BARRE_SHAPES.map((item, idx) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              setShapeIdx(idx);
-              setFretShift(0);
-            }}
-            className={`px-3 py-1.5 rounded border cursor-pointer ${
-              shapeIdx === idx
-                ? 'border-accent-purple bg-accent-purple text-bg-primary font-bold'
-                : 'border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-purple'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+      {/* Выбор базовой формы баррэ по опорной струне (как в «Формах аккордов») */}
+      <div className="space-y-2">
+        <div className="text-fg-muted">{t('magic_pick_anchor_label')}:</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {MOVABLE_BARRE_SHAPES.map((item, idx) => {
+            const stringNumber = 4 - item.anchorStringIndex;
+            const isSelected = shapeIdx === idx;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setShapeIdx(idx);
+                  setFretShift(0);
+                  const inst = buildBarreInstance(item, 0, tuningStrings);
+                  const nextRoot = inst.symbol.replace(/(?:m7|m|7)$/, '') || 'C';
+                  setLookupRoot(nextRoot);
+                  setLookupQuality(item.quality);
+                }}
+                className={`p-2.5 rounded border text-left cursor-pointer ${
+                  isSelected
+                    ? 'border-accent-purple bg-accent-purple/15 text-fg-primary font-bold'
+                    : 'border-border-subtle bg-bg-primary text-fg-secondary hover:border-accent-purple'
+                }`}
+              >
+                <span className="text-accent-orange">
+                  {stringNumber} ({item.anchorStringName}-{t('magic_string_word')}):
+                </span>{' '}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Полоса сдвига по ладам */}
+      {/* Полоса сдвига по ладам с синхронизацией выбранного аккорда */}
       <div className="space-y-1.5">
         <span className="text-fg-muted block">{t('barre_pick_fret')}</span>
-        <div className="grid grid-cols-5 sm:grid-cols-10 gap-1 bg-bg-primary p-1.5 rounded border border-border-subtle">
-          {Array.from({ length: 10 }, (_, idx) => {
+        <div className="grid grid-cols-6 sm:grid-cols-12 gap-1 bg-bg-primary p-1.5 rounded border border-border-subtle">
+          {Array.from({ length: 12 }, (_, idx) => {
             const isSelected = fretShift === idx;
             const preview = buildBarreInstance(shape, idx, tuningStrings);
             const activeBarFret = baseBarreFret + idx;
+            const previewRoot = preview.symbol.replace(/(?:m7|m|7)$/, '') || 'C';
             return (
               <button
                 key={`fret-btn-${idx}`}
                 type="button"
                 onClick={() => {
                   setFretShift(idx);
+                  setLookupRoot(previewRoot);
+                  setLookupQuality(shape.quality);
                   void ukuleleSynth.playChordVoicing(
                     preview.voicing.frets,
                     tuningStrings,

@@ -225,12 +225,15 @@ export function ChordMagicPanel({ tuningStrings, leftHanded }: ChordMagicPanelPr
           {Array.from({ length: 10 }, (_, idx) => {
             const preview = buildMagicChordInstance(pattern, idx, tuningStrings);
             const isCurrent = shiftFrets === idx;
+            const previewRoot = preview.symbol.replace(/(?:dim7|m|7)$/, '') || 'C';
             return (
               <button
                 key={`magic-fret-${idx}`}
                 type="button"
                 onClick={() => {
                   setShiftFrets(idx);
+                  setLookupRoot(previewRoot);
+                  setLookupQuality(pattern.quality);
                   void ukuleleSynth.playChordVoicing(
                     preview.voicing.frets,
                     tuningStrings,

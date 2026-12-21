@@ -1,14 +1,21 @@
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { z } from 'zod';
-import type { TuningId } from '../types/music';
+import type { CustomTuningItem, TuningId } from '../types/music';
 
-const TUNING_VALUES: readonly [TuningId, ...TuningId[]] = [
-  'high-g',
-  'low-g',
-  'baritone',
-  'd-tuning',
-  'custom',
-];
+export type BuiltinTuningId = 'high-g' | 'low-g' | 'baritone' | 'd-tuning';
+
+const TUNING_ID_SCHEMA = z
+  .string()
+  .refine(
+    (val): val is TuningId =>
+      val === 'high-g' ||
+      val === 'low-g' ||
+      val === 'baritone' ||
+      val === 'd-tuning' ||
+      val === 'custom' ||
+      val.startsWith('custom:'),
+    { message: 'Invalid tuningId' },
+  );
 
 const FOUR_STRINGS_TUPLE: [z.ZodString, z.ZodString, z.ZodString, z.ZodString] = [
   z.string(),
@@ -17,10 +24,15 @@ const FOUR_STRINGS_TUPLE: [z.ZodString, z.ZodString, z.ZodString, z.ZodString] =
   z.string(),
 ];
 
+export const TomlCustomTuningSchema = z.object({
+  name: z.string().min(1).max(60),
+  strings: z.tuple(FOUR_STRINGS_TUPLE).readonly(),
+});
+
 export const TomlFavoriteProgressionSchema = z.object({
   title: z.string().min(1).max(80),
   progression: z.string().min(1).max(300),
-  tuningId: z.enum(TUNING_VALUES),
+  tuningId: TUNING_ID_SCHEMA,
   bpm: z.number().int().min(40).max(240),
 });
 
@@ -69,8 +81,9 @@ export const TomlCustomScaleSchema = z.object({
 export const UkePresetSchema = z.object({
   version: z.literal(1),
   title: z.string().min(1).max(80),
-  tuningId: z.enum(TUNING_VALUES).optional(),
+  tuningId: TUNING_ID_SCHEMA.optional(),
   customStrings: z.tuple(FOUR_STRINGS_TUPLE).readonly().optional(),
+  customTunings: z.array(TomlCustomTuningSchema).optional(),
   bpm: z.number().int().min(40).max(240).optional(),
   favoriteChords: z.array(z.string().min(1).max(20)).optional(),
   favoriteProgressions: z.array(TomlFavoriteProgressionSchema).optional(),
@@ -96,6 +109,12 @@ export function serializePresetToToml(data: UkePresetData): string {
   }
   if (validated.customStrings !== undefined) {
     payload.customStrings = Array.from(validated.customStrings);
+  }
+  if (validated.customTunings !== undefined) {
+    payload.customTunings = validated.customTunings.map((ct) => ({
+      name: ct.name,
+      strings: Array.from(ct.strings),
+    }));
   }
   if (validated.bpm !== undefined) {
     payload.bpm = validated.bpm;
@@ -167,7 +186,7 @@ export function parsePresetFromToml(rawToml: string): UkePresetData | null {
  * Возвращает список стандартных строев укулеле.
  */
 export function getStandardTunings(): Record<
-  Exclude<TuningId, 'custom'>,
+  BuiltinTuningId,
   readonly [string, string, string, string]
 > {
   return {
@@ -196,4 +215,31 @@ export function getStandardTunings(): Record<
       string,
     ],
   };
+}
+
+/**
+ * Возвращает массив 4 нот активного строя (учитывая встроенные и пользовательские строи).
+ */
+export function resolveTuningStrings(
+  tuningId: TuningId,
+  customStrings: readonly [string, string, string, string],
+  customTunings: readonly CustomTuningItem[],
+): readonly [string, string, string, string] {
+  const std = getStandardTunings();
+  if (
+    tuningId === 'high-g' ||
+    tuningId === 'low-g' ||
+    tuningId === 'baritone' ||
+    tuningId === 'd-tuning'
+  ) {
+    return std[tuningId];
+  }
+  if (tuningId.startsWith('custom:')) {
+    const targetId = tuningId.slice(7);
+    const found = customTunings.find((ct) => ct.id === targetId);
+    if (found) {
+      return found.strings;
+    }
+  }
+  return customStrings;
 }

@@ -9,6 +9,7 @@ import type {
   CustomPickPatternItem,
   CustomScaleItem,
   CustomStrumPatternItem,
+  CustomTuningItem,
   FavoriteChordItem,
   FavoriteProgressionItem,
   LocalSheetItem,
@@ -29,6 +30,12 @@ export interface AppState {
   locale: SupportedLocale;
   tuningId: TuningId;
   customStrings: readonly [string, string, string, string];
+  customTunings: CustomTuningItem[];
+  editingCustomTuningId: string | null;
+  jamPlayMode: 'strum' | 'pick';
+  jamPatternId: string;
+  jamPickPatternId: string;
+  recentSheetIds: string[];
   leftHanded: boolean;
   bpm: number;
   uiFontScale: number;
@@ -125,6 +132,15 @@ export interface AppState {
   setLocale: (locale: SupportedLocale) => void;
   setTuningId: (tuningId: TuningId) => void;
   setCustomStrings: (strings: readonly [string, string, string, string]) => void;
+  setEditingCustomTuningId: (id: string | null) => void;
+  addCustomTuning: (item: CustomTuningItem) => void;
+  updateCustomTuning: (item: CustomTuningItem) => void;
+  removeCustomTuning: (id: string) => void;
+  setJamRhythmSelection: (params: {
+    playMode?: 'strum' | 'pick';
+    patternId?: string;
+    pickPatternId?: string;
+  }) => void;
   setLeftHanded: (leftHanded: boolean) => void;
   setBpm: (bpm: number) => void;
   setProgressionInput: (input: string) => void;
@@ -319,6 +335,12 @@ export const useAppStore = create<AppState>()(
         string,
         string,
       ],
+      customTunings: [],
+      editingCustomTuningId: null,
+      jamPlayMode: 'strum',
+      jamPatternId: 'island',
+      jamPickPatternId: 'pick-forward',
+      recentSheetIds: [],
       leftHanded: false,
       bpm: 110,
       uiFontScale: 100,
@@ -332,7 +354,7 @@ export const useAppStore = create<AppState>()(
       viewerPartyBarGrid: false,
       viewerAuthorVerseBlocks: false,
       viewerPartyVerseBlocks: false,
-      noiseThreshold: 4,
+      noiseThreshold: 5,
       trainerStats: [],
       jamMetronomeSound: true,
       jamMetronomeVisual: true,
@@ -392,7 +414,29 @@ export const useAppStore = create<AppState>()(
       },
       setLocale: (locale) => set({ locale }),
       setTuningId: (tuningId) => set({ tuningId }),
-      setCustomStrings: (customStrings) => set({ customStrings, tuningId: 'custom' }),
+      setCustomStrings: (customStrings) => set({ customStrings }),
+      setEditingCustomTuningId: (editingCustomTuningId) => set({ editingCustomTuningId }),
+      addCustomTuning: (item) =>
+        set((state) => ({
+          customTunings: Array.of(item, ...state.customTunings.filter((t) => t.name !== item.name)),
+          tuningId: `custom:${item.id}`,
+        })),
+      updateCustomTuning: (item) =>
+        set((state) => ({
+          customTunings: state.customTunings.map((t) => (t.id === item.id ? item : t)),
+          tuningId: `custom:${item.id}`,
+        })),
+      removeCustomTuning: (id) =>
+        set((state) => ({
+          customTunings: state.customTunings.filter((t) => t.id !== id),
+          tuningId: state.tuningId === `custom:${id}` ? 'high-g' : state.tuningId,
+        })),
+      setJamRhythmSelection: (params) =>
+        set((state) => ({
+          jamPlayMode: params.playMode ?? state.jamPlayMode,
+          jamPatternId: params.patternId ?? state.jamPatternId,
+          jamPickPatternId: params.pickPatternId ?? state.jamPickPatternId,
+        })),
       setLeftHanded: (leftHanded) => set({ leftHanded }),
       setBpm: (bpm) => set({ bpm: Math.min(240, Math.max(40, Math.round(bpm))) }),
       setUiFontScale: (val) => {
@@ -530,6 +574,10 @@ export const useAppStore = create<AppState>()(
       markSheetOpened: (id) =>
         set((state) => ({
           activeSheetId: id,
+          recentSheetIds: Array.of(
+            id,
+            ...state.recentSheetIds.filter((existing) => existing !== id),
+          ).slice(0, 20),
           localSheets: state.localSheets.map((s) =>
             s.id === id ? { ...s, lastOpenedAt: Date.now() } : s,
           ),
@@ -614,8 +662,20 @@ export const useAppStore = create<AppState>()(
 
       getActiveStrings: () => {
         const state = get();
-        if (state.tuningId === 'custom') return state.customStrings;
-        return getStandardTunings()[state.tuningId];
+        if (
+          state.tuningId === 'high-g' ||
+          state.tuningId === 'low-g' ||
+          state.tuningId === 'baritone' ||
+          state.tuningId === 'd-tuning'
+        ) {
+          return getStandardTunings()[state.tuningId];
+        }
+        if (state.tuningId.startsWith('custom:')) {
+          const targetId = state.tuningId.slice(7);
+          const found = state.customTunings.find((ct) => ct.id === targetId);
+          if (found) return found.strings;
+        }
+        return state.customStrings;
       },
     }),
     {

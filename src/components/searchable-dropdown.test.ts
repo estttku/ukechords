@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   clampDropdownIndex,
+  computeCenteredDropdownScrollTop,
   type DropdownOptionItem,
   filterDropdownOptions,
+  SearchableDropdown,
 } from './SearchableDropdown';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
@@ -67,5 +71,74 @@ describe(`[${INSTRUMENT_HASH_PREFIX}dropdown] Поиск и навигация �
     expect(clampDropdownIndex(2, 1, 5)).toBe(3);
     expect(clampDropdownIndex(2, -1, 5)).toBe(1);
     expect(clampDropdownIndex(0, 1, 0)).toBe(0);
+  });
+
+  test('computeCenteredDropdownScrollTop центрирует выбранный после перезагрузки элемент в списке и зажимает края', () => {
+    expect(
+      computeCenteredDropdownScrollTop({
+        itemOffsetTop: 600,
+        itemHeight: 30,
+        containerHeight: 240,
+        scrollHeight: 1200,
+      }),
+    ).toBe(495);
+
+    expect(
+      computeCenteredDropdownScrollTop({
+        itemOffsetTop: 0,
+        itemHeight: 30,
+        containerHeight: 240,
+        scrollHeight: 1200,
+      }),
+    ).toBe(0);
+
+    expect(
+      computeCenteredDropdownScrollTop({
+        itemOffsetTop: 1170,
+        itemHeight: 30,
+        containerHeight: 240,
+        scrollHeight: 1200,
+      }),
+    ).toBe(960);
+  });
+
+  test('SearchableDropdown с autoWidth сохраняет компактный триггер (truncate) при широком выпадающем списке', () => {
+    const html = renderToStaticMarkup(
+      createElement(SearchableDropdown, {
+        autoWidth: true,
+        triggerClassName: 'w-[240px]',
+        options: Array.of({
+          value: 'combo-1',
+          label: 'Combo: Spanish Rasgueado & Pinch',
+          tooltip: 'Combo: Spanish Rasgueado & Pinch\nОписание на новой строке',
+        }),
+        value: 'combo-1',
+        onChange: () => {},
+      }),
+    );
+
+    expect(html).toContain('w-[240px]');
+    expect(html).toContain('truncate');
+    expect(html).not.toContain('w-auto max-w-full');
+  });
+
+  test('При повторной инициализации с сохранённым после перезагрузки значением в середине списка (например, m9 на Аккордах) индекс вычисляется точно', () => {
+    const chordOptions: DropdownOptionItem[] = Array.from({ length: 40 }, (_, idx) => ({
+      value: idx === 22 ? 'm9' : `type-${idx}`,
+      label: idx === 22 ? 'm9' : `Type ${idx}`,
+    }));
+
+    const selectedIdx = chordOptions.findIndex((o) => o.value === 'm9');
+    expect(selectedIdx).toBe(22);
+
+    // Высота одного пункта 28px, видимая высота окна списка 224px (8 пунктов), общая высота 40 * 28 = 1120px
+    // Ожидаемая позиция прокрутки для центрирования 22-го пункта: 22 * 28 - 224 / 2 + 28 / 2 = 616 - 112 + 14 = 518
+    const scrollTop = computeCenteredDropdownScrollTop({
+      itemOffsetTop: selectedIdx * 28,
+      itemHeight: 28,
+      containerHeight: 224,
+      scrollHeight: chordOptions.length * 28,
+    });
+    expect(scrollTop).toBe(518);
   });
 });

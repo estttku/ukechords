@@ -252,12 +252,12 @@ export function ChordProSheetRenderer({
                         verseBlocks
                           ? 'grid-cols-[1.6rem_minmax(0,0.38fr)_1fr]'
                           : 'grid-cols-[minmax(0,0.38fr)_1fr]'
-                      } items-end gap-1.5 leading-tight print-lyric-line print-bar-grid-row ${zebraClass}`}
+                      } items-start gap-1.5 leading-tight print-lyric-line print-bar-grid-row ${zebraClass}`}
                     >
                       {verseBlocks && (
                         <span
                           style={{ fontSize: `${lyricFontSize}px`, fontFamily: MONO_FONT_FAMILY }}
-                          className="font-code font-bold text-fg-muted leading-tight print-lyric-text"
+                          className="font-code font-bold text-fg-muted leading-tight self-start print-lyric-text"
                         >
                           {row.verseNumber !== undefined ? `${row.verseNumber}.` : ''}
                         </span>
@@ -285,7 +285,7 @@ export function ChordProSheetRenderer({
                     } items-start overflow-hidden leading-tight print-lyric-line print-bar-grid-row ${zebraClass}`}
                   >
                     {verseBlocks && (
-                      <span className="inline-flex flex-col pr-1.5 leading-tight">
+                      <span className="inline-flex flex-col pr-1.5 leading-tight self-start">
                         <span className="h-4 leading-none print-chord-slot" />
                         <span
                           style={{ fontSize: `${lyricFontSize}px`, fontFamily: MONO_FONT_FAMILY }}
@@ -309,7 +309,7 @@ export function ChordProSheetRenderer({
                       </span>
                     </span>
 
-                    {/* Колонки тактов с аккордами над словами */}
+                    {/* Колонки тактов с аккордами строго над первыми буквами слогов */}
                     {row.cells.map((cell, cellIdx) => {
                       const hasHyphenBreakAtEnd =
                         cell.items.length > 1 && (cell.items.at(-1)?.text.endsWith('-') ?? false);
@@ -326,17 +326,17 @@ export function ChordProSheetRenderer({
                             return (
                               <span
                                 key={`ci-${item.lineIdx}-${item.segIdx}`}
-                                className={`inline-flex flex-col min-w-0 leading-tight print-lyric-line ${
+                                className={`inline-flex flex-col items-start min-w-0 leading-tight print-lyric-line ${
                                   isShortToken ? 'shrink-0' : 'shrink'
                                 }`}
                               >
-                                <span className="h-4 flex items-center leading-none print-chord-slot">
+                                <span className="h-4 flex items-center justify-start leading-none print-chord-slot">
                                   {item.chord.length > 0 &&
                                     renderChordButton(
                                       item.chord,
                                       item.lineIdx,
                                       item.segIdx,
-                                      'px-0.5',
+                                      'px-0',
                                     )}
                                 </span>
                                 <span
@@ -460,16 +460,20 @@ export function ChordProSheetRenderer({
                 lyricCounter += 1;
                 const zebraClass = getZebraRowClass(lyricCounter);
 
+                const lineHasAnyChord = line.segments.some((s) => Boolean(s.chord));
                 return (
                   <div
                     key={`lyric-${lineIdx}`}
-                    className={`grid grid-cols-[1.6rem_1fr] items-end gap-x-1.5 leading-relaxed print-lyric-line ${zebraClass}`}
+                    className={`grid grid-cols-[1.6rem_1fr] items-start gap-x-1.5 leading-relaxed print-lyric-line ${zebraClass}`}
                   >
-                    <span
-                      style={{ fontSize: `${lyricFontSize}px`, fontFamily: MONO_FONT_FAMILY }}
-                      className="font-code font-bold text-fg-muted leading-relaxed print-lyric-text"
-                    >
-                      {idxInVerse === 0 ? `${block.verseNumber}.` : ''}
+                    <span className="inline-flex flex-col self-start leading-relaxed">
+                      {lineHasAnyChord && <span className="h-5 print-chord-slot" />}
+                      <span
+                        style={{ fontSize: `${lyricFontSize}px`, fontFamily: MONO_FONT_FAMILY }}
+                        className="font-code font-bold text-fg-muted leading-relaxed print-lyric-text"
+                      >
+                        {idxInVerse === 0 ? `${block.verseNumber}.` : ''}
+                      </span>
                     </span>
 
                     <div className="flex flex-wrap items-end leading-relaxed print-lyric-line">
@@ -478,9 +482,11 @@ export function ChordProSheetRenderer({
                           key={`seg-${segIdx}`}
                           className="inline-flex flex-col print-lyric-line"
                         >
-                          <span className="h-5 flex items-center print-chord-slot">
-                            {seg.chord && renderChordButton(seg.chord, lineIdx, segIdx)}
-                          </span>
+                          {lineHasAnyChord && (
+                            <span className="h-5 flex items-center print-chord-slot">
+                              {seg.chord && renderChordButton(seg.chord, lineIdx, segIdx)}
+                            </span>
+                          )}
                           <span
                             style={{ fontSize: `${lyricFontSize}px`, fontFamily: MONO_FONT_FAMILY }}
                             className={`font-code whitespace-pre print-lyric-text ${

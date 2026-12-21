@@ -1,5 +1,5 @@
 import { Chord, Interval, Note } from '@tonaljs/tonal';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
 
@@ -160,6 +160,17 @@ export function MiniChordPianoSvg({
   tuningStrings,
   locale,
 }: MiniChordPianoSvgProps): ReactNode {
+  const [clickedKeyOffset, setClickedKeyOffset] = useState<number | null>(null);
+  const clickTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+      }
+    };
+  }, []);
+
   const parsed = parseChordWithEnharmonicFallback(chordSymbol);
   if (parsed.empty || !parsed.tonic) {
     return null;
@@ -222,13 +233,21 @@ export function MiniChordPianoSvg({
       : `Full piano chord. Omitted on ukulele (highlighted in red): ${omittedDescriptions.join(', ')}`;
 
   const whiteKeyW = 12;
-  const whiteKeyH = 38;
+  const whiteKeyH = 48;
   const blackKeyW = 7.5;
-  const blackKeyH = 23;
+  const blackKeyH = 29;
   const totalWidth = 7 * octaveCount * whiteKeyW;
   const startOctave = 4;
 
   const playChordTone = (keyOffset: number): void => {
+    setClickedKeyOffset(keyOffset);
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      setClickedKeyOffset(null);
+    }, 140);
+
     const midi = (startOctave + 1) * 12 + keyOffset;
     void ukuleleSynth.playFrequency(midiToFrequency(midi), 0, 0.26);
   };
@@ -237,7 +256,7 @@ export function MiniChordPianoSvg({
     <div
       data-tip={tooltipText}
       data-tip-align="right"
-      className="inline-flex items-center gap-1.5 px-1.5 py-1 rounded border border-border-subtle bg-bg-primary cursor-help shrink-0"
+      className="h-[60px] inline-flex items-center gap-1.5 px-1.5 rounded border border-border-subtle bg-bg-primary cursor-help shrink-0"
     >
       {/* Квадратный индикатор полноты аккорда (38x38px, стилистически симметричный кнопке справа) */}
       <span
@@ -271,8 +290,10 @@ export function MiniChordPianoSvg({
             const isOmitted = isExpected && !isSounding;
             const isRoot = keyOffset === rootChroma && isExpected;
 
+            const isClicked = clickedKeyOffset === keyOffset;
             let fill = '#ffffff';
-            if (isOmitted) fill = 'var(--accent-red)';
+            if (isClicked) fill = '#86efac';
+            else if (isOmitted) fill = 'var(--accent-red)';
             else if (isRoot && isSounding) fill = 'var(--accent-orange)';
             else if (isExpected && isSounding) fill = 'var(--accent-cyan)';
 
@@ -287,7 +308,7 @@ export function MiniChordPianoSvg({
                 fill={fill}
                 stroke="#64748b"
                 strokeWidth={0.9}
-                onClick={() => playChordTone(keyOffset)}
+                onPointerDown={() => playChordTone(keyOffset)}
                 className="cursor-pointer"
               />
             );
@@ -306,8 +327,10 @@ export function MiniChordPianoSvg({
             const isOmitted = isExpected && !isSounding;
             const isRoot = item.offset === rootChroma && isExpected;
 
+            const isClicked = clickedKeyOffset === keyOffset;
             let fill = '#1e293b';
-            if (isOmitted) fill = 'var(--accent-red)';
+            if (isClicked) fill = '#4ade80';
+            else if (isOmitted) fill = 'var(--accent-red)';
             else if (isRoot && isSounding) fill = 'var(--accent-orange)';
             else if (isExpected && isSounding) fill = 'var(--accent-cyan)';
 
@@ -322,7 +345,7 @@ export function MiniChordPianoSvg({
                 fill={fill}
                 stroke="#0f172a"
                 strokeWidth={0.9}
-                onClick={() => playChordTone(keyOffset)}
+                onPointerDown={() => playChordTone(keyOffset)}
                 className="cursor-pointer"
               />
             );

@@ -36,5 +36,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # AI
 AI_packer.ts
 codebase.txt
+codebase_*.txt
 tree-to-folder.ts
 

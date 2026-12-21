@@ -17,7 +17,7 @@ import {
   resolveBoxRangeForFret,
   resolveScaleOrArpeggioNotes,
 } from '../theory/scale-playback';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 const SCALE_OPTIONS = Array.of(
   'major',
@@ -56,6 +56,7 @@ export function ScalesView(): ReactNode {
   const leftHanded = useAppStore((s) => s.leftHanded);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const customScales = useAppStore((s) => s.customScales);
   const removeCustomScale = useAppStore((s) => s.removeCustomScale);
   const root = useAppStore((s) => s.selectedScaleRoot);
@@ -65,8 +66,8 @@ export function ScalesView(): ReactNode {
   const toggleScalesGuide = useAppStore((s) => s.toggleScalesGuide);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);

@@ -9,17 +9,19 @@ import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
 import type { TuningId } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 export function TunerView(): ReactNode {
   const locale = useAppStore((s) => s.locale);
   const tuningId = useAppStore((s) => s.tuningId);
   const setTuningId = useAppStore((s) => s.setTuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
+  const editingCustomTuningId = useAppStore((s) => s.editingCustomTuningId);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);
@@ -116,10 +118,11 @@ export function TunerView(): ReactNode {
           sumSq += v * v;
         }
         const rms = Math.sqrt(sumSq / buffer.length);
-        setSignalLevel(Math.min(100, Math.round(rms * 450)));
+        const meterPercent = Math.min(100, Math.round((Math.max(0, rms) / 0.65) ** 0.55 * 100));
+        setSignalLevel(meterPercent);
 
         const minRmsGate = noiseGateRef.current
-          ? 0.01 + noiseThresholdRef.current ** 2 * 0.0015
+          ? 0.01 + noiseThresholdRef.current ** 2 * 0.006
           : 0.008;
         const detected = rms >= minRmsGate ? detectPitchMPM(buffer, ctx.sampleRate) : null;
 
@@ -195,6 +198,12 @@ export function TunerView(): ReactNode {
 
   const centsClamped = Math.max(-50, Math.min(50, effectiveCents));
   const isInTune = pitch !== null && Math.abs(effectiveCents) <= 6;
+  const gateRms = 0.01 + noiseThreshold ** 2 * 0.006;
+  const gateThresholdPercent = Math.min(
+    98,
+    Math.max(4, Math.round((gateRms / 0.65) ** 0.55 * 100)),
+  );
+  const isAboveGate = !noiseGate || signalLevel >= gateThresholdPercent;
 
   const pianoTargetNotes = useMemo(() => {
     if (targetStringIdx >= 0) {
@@ -270,9 +279,35 @@ export function TunerView(): ReactNode {
                 <option value="d-tuning" className="bg-bg-secondary text-fg-primary">
                   {t('tuning_d_tuning')}
                 </option>
-                <option value="custom" className="bg-bg-secondary text-fg-primary">
-                  {t('tuning_custom')} ({activeStrings.join('-')})
-                </option>
+                {customTunings.map((ct) => {
+                  const notesStr = ct.strings.join('-');
+                  const displayLabel = ct.name === notesStr ? notesStr : `${ct.name} (${notesStr})`;
+                  return (
+                    <option
+                      key={ct.id}
+                      value={`custom:${ct.id}`}
+                      className="bg-bg-secondary text-accent-green"
+                    >
+                      ★ {displayLabel}
+                    </option>
+                  );
+                })}
+                {tuningId === 'custom' &&
+                  (() => {
+                    const notesStr = activeStrings.join('-');
+                    const editingItem = editingCustomTuningId
+                      ? customTunings.find((ct) => ct.id === editingCustomTuningId)
+                      : undefined;
+                    const label =
+                      editingItem && editingItem.name !== editingItem.strings.join('-')
+                        ? `${editingItem.name} (${notesStr})`
+                        : notesStr;
+                    return (
+                      <option value="custom" className="bg-bg-secondary text-accent-orange">
+                        ★ {label}
+                      </option>
+                    );
+                  })()}
               </select>
 
               <button
@@ -331,6 +366,16 @@ export function TunerView(): ReactNode {
 
             <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded border border-border-subtle bg-bg-primary font-code text-xs">
               <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-fg-secondary">
+                  <span>{t('tuner_noise_gate')}:</span>
+                  <input
+                    type="checkbox"
+                    checked={noiseGate}
+                    onChange={(e) => setNoiseGate(e.target.checked)}
+                    className="accent-accent-purple cursor-pointer"
+                  />
+                </label>
+
                 <div className="inline-flex items-center gap-2">
                   <span className={noiseGate ? 'text-fg-secondary' : 'text-fg-muted opacity-50'}>
                     {t('tuner_noise_threshold')}:
@@ -345,25 +390,24 @@ export function TunerView(): ReactNode {
                     className="w-24 accent-accent-purple cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                   />
                 </div>
-
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-fg-secondary">
-                  <input
-                    type="checkbox"
-                    checked={noiseGate}
-                    onChange={(e) => setNoiseGate(e.target.checked)}
-                    className="accent-accent-purple cursor-pointer"
-                  />
-                  <span>{t('tuner_noise_gate')}</span>
-                </label>
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-[10px] text-fg-muted">MIC IN:</span>
-                <div className="w-24 h-2 rounded bg-bg-tertiary overflow-hidden">
+                <div className="relative w-28 h-2.5 rounded bg-bg-tertiary border border-border-subtle/70 overflow-hidden">
                   <div
                     style={{ width: `${signalLevel}%` }}
-                    className="h-full bg-accent-cyan transition-all duration-75"
+                    className={`h-full transition-all duration-75 ${
+                      isAboveGate ? 'bg-accent-green' : 'bg-accent-cyan/50'
+                    }`}
                   />
+                  {noiseGate && (
+                    <div
+                      style={{ left: `${gateThresholdPercent}%` }}
+                      title={`${t('tuner_noise_threshold')}: ${noiseThreshold}/10`}
+                      className="absolute top-0 bottom-0 z-10 w-0.5 bg-accent-orange shadow-[0_0_3px_rgba(0,0,0,0.9)] -translate-x-1/2 pointer-events-none"
+                    />
+                  )}
                 </div>
               </div>
             </div>
@@ -421,7 +465,7 @@ export function TunerView(): ReactNode {
             <div className="space-y-1">
               <PianoKeyboardSvg
                 startOctave={3}
-                octaveCount={2}
+                octaveCount={3}
                 targetNotes={pianoTargetNotes}
                 activeNote={stablePianoNote}
                 liveExactMidi={pitch ? 69 + 12 * Math.log2(pitch.frequency / 440) : null}

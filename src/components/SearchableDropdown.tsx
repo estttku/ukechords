@@ -1,5 +1,13 @@
 import { ChevronDown, Search, X } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 export interface DropdownOptionItem {
   value: string;
@@ -58,6 +66,20 @@ export function clampDropdownIndex(current: number, delta: number, total: number
   return Math.max(0, Math.min(total - 1, current + delta));
 }
 
+/**
+ * Вычисляет позицию scrollTop контейнера списка так, чтобы выбранный элемент оказался строго по центру.
+ */
+export function computeCenteredDropdownScrollTop(params: {
+  itemOffsetTop: number;
+  itemHeight: number;
+  containerHeight: number;
+  scrollHeight: number;
+}): number {
+  const maxScroll = Math.max(0, params.scrollHeight - params.containerHeight);
+  const rawCenter = params.itemOffsetTop - params.containerHeight / 2 + params.itemHeight / 2;
+  return Math.max(0, Math.min(maxScroll, Math.round(rawCenter)));
+}
+
 interface SearchableDropdownProps {
   options: readonly DropdownOptionItem[];
   value: string;
@@ -69,10 +91,12 @@ interface SearchableDropdownProps {
   menuWidthClassName?: string;
   maxHeightClassName?: string;
   triggerTooltip?: string;
+  autoWidth?: boolean;
 }
 
 /**
- * Кастомный выпадающий список с полем поиска, подсказками и безопасной навигацией стрелками с клавиатуры.
+ * Кастомный выпадающий список: поддерживает переключение стрелками вверх/вниз при фокусе без раскрытия,
+ * раскрытие по кнопке со стрелкой вниз, автоширину под содержимое и центрирование активного пункта при открытии.
  */
 export function SearchableDropdown({
   options,
@@ -85,13 +109,19 @@ export function SearchableDropdown({
   menuWidthClassName = 'w-full',
   maxHeightClassName = 'max-h-56',
   triggerTooltip,
+  autoWidth = false,
 }: SearchableDropdownProps): ReactNode {
   const [isOpen, setIsOpen] = useState(false);
   const [openUpwards, setOpenUpwards] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+  const [lockedMenuWidth, setLockedMenuWidth] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isKeyboardNav, setIsKeyboardNav] = useState(false);
 
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const focusBodyRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollReasonRef = useRef<'none' | 'keyboard' | 'open'>('none');
@@ -107,36 +137,86 @@ export function SearchableDropdown({
     [options, query, searchCaseMode],
   );
 
-  useEffect(() => {
+  const centerItemInScrollList = (targetIdx: number): void => {
+    const container = listScrollRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(`[data-opt-idx="${targetIdx}"]`);
+    if (!activeEl) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const itemRect = activeEl.getBoundingClientRect();
+    const hasLayoutMetrics = itemRect.height > 0 && containerRect.height > 0;
+    const relativeTop = hasLayoutMetrics
+      ? itemRect.top - containerRect.top + container.scrollTop
+      : activeEl.offsetTop;
+    const itemH = hasLayoutMetrics ? itemRect.height : activeEl.offsetHeight || 28;
+    const containerH = container.clientHeight || Math.round(containerRect.height) || 224;
+    const totalScrollH = container.scrollHeight || filteredOptions.length * itemH;
+
+    container.scrollTop = computeCenteredDropdownScrollTop({
+      itemOffsetTop: relativeTop,
+      itemHeight: itemH,
+      containerHeight: containerH,
+      scrollHeight: totalScrollH,
+    });
+  };
+
+  useLayoutEffect(() => {
     if (!isOpen) {
       setQuery('');
+      setLockedMenuWidth(null);
+      setIsKeyboardNav(false);
       scrollReasonRef.current = 'none';
       ignoreMouseHoverRef.current = false;
       return;
     }
 
-    const idx = filteredOptions.findIndex((opt) => opt.value === value);
-    scrollReasonRef.current = 'open';
-    setActiveIndex(Math.max(idx, 0));
+    const idx = Math.max(
+      0,
+      options.findIndex((opt) => opt.value === value),
+    );
+    setActiveIndex(idx);
 
-    window.setTimeout(() => {
-      searchInputRef.current?.focus();
+    if (menuWrapRef.current && rootRef.current) {
+      const rootRect = rootRef.current.getBoundingClientRect();
+      const menuRect = menuWrapRef.current.getBoundingClientRect();
+      if (menuRect.width > 0) {
+        setLockedMenuWidth(Math.ceil(menuRect.width));
+        if (rootRect.left + menuRect.width > window.innerWidth - 8) {
+          setAlignRight(true);
+        }
+      }
+    }
+
+    centerItemInScrollList(idx);
+    const rafId = requestAnimationFrame(() => centerItemInScrollList(idx));
+
+    const focusTimer = window.setTimeout(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
     }, 10);
 
     const handleClose = (): void => setIsOpen(false);
     window.addEventListener('click', handleClose);
-    return () => window.removeEventListener('click', handleClose);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('click', handleClose);
+    };
   }, [isOpen]);
 
   useEffect(() => {
-    scrollReasonRef.current = 'open';
-    setActiveIndex(0);
-  }, [query]);
+    if (!isOpen) return;
+    if (query.trim().length > 0) {
+      setActiveIndex(0);
+      if (listScrollRef.current) {
+        listScrollRef.current.scrollTop = 0;
+      }
+    }
+  }, [query, isOpen]);
 
-  // Прокручиваем контейнер ТОЛЬКО при открытии или нажатии стрелок клавиатуры, но никогда при наведении мыши
+  // Прокручиваем список только при навигации стрелками с клавиатуры
   useEffect(() => {
-    if (!isOpen || scrollReasonRef.current === 'none') return;
-    const reason = scrollReasonRef.current;
+    if (!isOpen || scrollReasonRef.current !== 'keyboard') return;
     scrollReasonRef.current = 'none';
 
     const container = listScrollRef.current;
@@ -144,15 +224,8 @@ export function SearchableDropdown({
     const activeEl = container.querySelector<HTMLElement>(`[data-opt-idx="${activeIndex}"]`);
     if (!activeEl) return;
 
-    if (reason === 'open') {
-      const targetTop = activeEl.offsetTop - container.clientHeight / 2 + activeEl.offsetHeight / 2;
-      container.scrollTop = Math.max(0, targetTop);
-      return;
-    }
-
     const cRect = container.getBoundingClientRect();
     const eRect = activeEl.getBoundingClientRect();
-
     if (eRect.top < cRect.top) {
       container.scrollTop -= cRect.top - eRect.top;
     } else if (eRect.bottom > cRect.bottom) {
@@ -161,17 +234,37 @@ export function SearchableDropdown({
   }, [activeIndex, isOpen]);
 
   const handleOpenToggle = (): void => {
-    if (!isOpen && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
+    if (!isOpen && rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
       setOpenUpwards(spaceBelow < 320 && rect.top > 320);
+      setAlignRight(autoWidth && rect.left > window.innerWidth * 0.45);
     }
     setIsOpen((prev) => !prev);
   };
 
+  const stepClosedValue = (delta: -1 | 1): void => {
+    if (options.length === 0) return;
+    const currentIdx = Math.max(
+      0,
+      options.findIndex((opt) => opt.value === value),
+    );
+    const nextIdx = clampDropdownIndex(currentIdx, delta, options.length);
+    const nextOpt = options.at(nextIdx);
+    if (nextOpt && nextOpt.value !== value) {
+      onChange(nextOpt.value);
+    }
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (!isOpen) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        stepClosedValue(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        stepClosedValue(-1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         handleOpenToggle();
       }
@@ -181,11 +274,12 @@ export function SearchableDropdown({
     if (e.key === 'Escape') {
       e.preventDefault();
       setIsOpen(false);
-      triggerRef.current?.focus();
+      focusBodyRef.current?.focus();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredOptions.length > 0) {
         ignoreMouseHoverRef.current = true;
+        setIsKeyboardNav(true);
         scrollReasonRef.current = 'keyboard';
         setActiveIndex((prev) => clampDropdownIndex(prev, 1, filteredOptions.length));
       }
@@ -193,6 +287,7 @@ export function SearchableDropdown({
       e.preventDefault();
       if (filteredOptions.length > 0) {
         ignoreMouseHoverRef.current = true;
+        setIsKeyboardNav(true);
         scrollReasonRef.current = 'keyboard';
         setActiveIndex((prev) => clampDropdownIndex(prev, -1, filteredOptions.length));
       }
@@ -202,7 +297,7 @@ export function SearchableDropdown({
       if (chosen) {
         onChange(chosen.value);
         setIsOpen(false);
-        triggerRef.current?.focus();
+        focusBodyRef.current?.focus();
       }
     }
   };
@@ -210,44 +305,66 @@ export function SearchableDropdown({
   const currentHighlighted = filteredOptions.at(activeIndex);
   const effectiveTip = currentHighlighted?.tooltip ?? null;
 
+  const resolvedTriggerWidth = triggerClassName;
+  const resolvedMenuWidth = autoWidth
+    ? 'min-w-full w-max max-w-[calc(100vw-16px)]'
+    : menuWidthClassName;
+
   return (
     <div
+      ref={rootRef}
       data-tip={!isOpen ? triggerTooltip : undefined}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={handleKeyDown}
-      className={`relative inline-flex ${triggerClassName}`}
+      className={`relative inline-flex items-stretch rounded border border-border-subtle bg-bg-primary text-fg-primary focus-within:border-accent-cyan focus-within:ring-1 focus-within:ring-accent-cyan ${resolvedTriggerWidth}`}
     >
+      {/* Левая/основная область: выделяет список при клике для переключения стрелками ↑/↓ без раскрытия */}
       <button
-        ref={triggerRef}
+        ref={focusBodyRef}
         type="button"
-        onClick={handleOpenToggle}
-        className="w-full px-3 py-1.5 rounded border border-border-subtle bg-bg-primary text-fg-primary hover:border-accent-cyan flex items-center justify-between gap-2 cursor-pointer text-left"
+        onClick={() => focusBodyRef.current?.focus()}
+        className="flex-1 min-w-0 px-3 py-1.5 text-left cursor-pointer outline-none"
       >
-        <span className="truncate font-bold text-accent-cyan">
+        <span className="block truncate font-bold text-accent-cyan">
           {selectedOption ? selectedOption.label : placeholder}
         </span>
-        <ChevronDown className="w-3.5 h-3.5 text-fg-muted shrink-0" />
+      </button>
+
+      {/* Правая широкая кнопка со стрелкой вниз для раскрытия списка (удобно нажимать мышью и пальцем) */}
+      <button
+        type="button"
+        onClick={handleOpenToggle}
+        aria-label="Toggle dropdown"
+        className="w-9 shrink-0 flex items-center justify-center border-l border-border-subtle/80 text-fg-muted hover:text-accent-cyan hover:bg-bg-tertiary/60 cursor-pointer outline-none"
+      >
+        <ChevronDown
+          className={`w-4 h-4 transition-transform duration-150 ${isOpen ? 'rotate-180' : 'rotate-0'}`}
+        />
       </button>
 
       {isOpen && (
         <div
+          ref={menuWrapRef}
+          style={lockedMenuWidth !== null ? { width: `${lockedMenuWidth}px` } : undefined}
           onMouseMove={() => {
             ignoreMouseHoverRef.current = false;
+            if (isKeyboardNav) {
+              setIsKeyboardNav(false);
+            }
           }}
-          className={`absolute left-0 z-50 ${menuWidthClassName} ${
-            openUpwards ? 'bottom-full mb-1' : 'top-full mt-1'
-          }`}
+          className={`absolute ${alignRight ? 'right-0' : 'left-0'} z-50 ${
+            lockedMenuWidth === null ? resolvedMenuWidth : 'max-w-[calc(100vw-16px)]'
+          } ${openUpwards ? 'bottom-full mb-1' : 'top-full mt-1'}`}
         >
           {effectiveTip && (
             <div
-              className={`pointer-events-none absolute left-0 right-0 px-3 py-2 rounded border border-border-strong bg-bg-tertiary shadow-2xl text-[11px] text-fg-primary leading-snug ${
+              className={`pointer-events-none absolute left-0 right-0 px-3 py-2 rounded border border-border-strong bg-bg-tertiary shadow-2xl text-[11px] text-fg-primary leading-snug whitespace-pre-line ${
                 openUpwards ? 'top-full mt-1' : 'bottom-full mb-1'
               }`}
             >
               {effectiveTip}
             </div>
           )}
-
           <div className="rounded border border-border-strong bg-bg-secondary shadow-2xl overflow-hidden">
             <div className="flex items-center gap-1.5 px-2.5 py-1.5 border-b border-border-subtle bg-bg-primary">
               <Search className="w-3.5 h-3.5 text-fg-muted shrink-0" />
@@ -299,7 +416,9 @@ export function SearchableDropdown({
                           ? 'bg-bg-tertiary text-accent-cyan font-bold'
                           : isSelected
                             ? 'bg-bg-primary/60 text-accent-cyan font-semibold'
-                            : 'text-fg-primary hover:bg-bg-tertiary'
+                            : isKeyboardNav
+                              ? 'text-fg-primary'
+                              : 'text-fg-primary hover:bg-bg-tertiary'
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>

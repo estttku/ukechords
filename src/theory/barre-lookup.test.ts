@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { Chord, Note } from '@tonaljs/tonal';
-import { findBarrePositionsForChord, MOVABLE_BARRE_SHAPES } from './barre-lookup';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BarreTrainerPanel } from '../components/BarreTrainerPanel';
+import {
+  buildBarreInstance,
+  findBarrePositionsForChord,
+  MOVABLE_BARRE_SHAPES,
+} from './barre-lookup';
 import { getChromaticRoots } from './fretboard-math';
 import { collectSoundingChromas, getUkuleleTuningCases } from './test-helpers';
 
@@ -26,9 +33,15 @@ describe(`[${INSTRUMENT_HASH_PREFIX}barre-lookup] Подбор позиций п
 
           for (const m of matches) {
             const sounding = collectSoundingChromas(m.voicing.frets, tuning.strings);
-            expect(sounding.size).toBeGreaterThanOrEqual(3);
+            expect(
+              sounding.size,
+              `Форма ${m.preset.id} (${m.symbol}) должна давать >=3 разных нот`,
+            ).toBeGreaterThanOrEqual(3);
             for (const ch of sounding) {
-              expect(allowedChromas.has(ch)).toBe(true);
+              expect(
+                allowedChromas.has(ch),
+                `Лишняя хрома ${ch} в ${m.preset.id} (frets=${m.voicing.frets.join('-')}) для ${symbol} (allowed=${Array.from(allowedChromas).join(',')})`,
+              ).toBe(true);
             }
           }
         }
@@ -37,11 +50,45 @@ describe(`[${INSTRUMENT_HASH_PREFIX}barre-lookup] Подбор позиций п
   }
 
   test('Все базовые формы MOVABLE_BARRE_SHAPES имеют корректные границы баррэ и аппликатуру', () => {
-    expect(MOVABLE_BARRE_SHAPES.length).toBe(4);
+    expect(MOVABLE_BARRE_SHAPES.length).toBe(8);
     for (const shape of MOVABLE_BARRE_SHAPES) {
       expect(shape.barreFrom).toBeLessThanOrEqual(shape.barreTo);
       expect(shape.baseFrets.length).toBe(4);
       expect(shape.fingers.length).toBe(4);
     }
+  });
+
+  test('BarreTrainerPanel отображает выбор опорной струны, позиции на грифе и синхронизирует выбор при сдвиге по ладам', () => {
+    const highG = Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [
+      string,
+      string,
+      string,
+      string,
+    ];
+
+    const markup = renderToStaticMarkup(
+      createElement(BarreTrainerPanel, { tuningStrings: highG, leftHanded: false }),
+    );
+
+    // Присутствуют оба блока: выбор положения на грифе и выбор опорной струны и формы
+    expect(markup).toMatch(/Выберите положение на грифе|Choose a position on the fretboard/);
+    expect(markup).toMatch(
+      /Или выберите опорную струну и форму|Or choose an anchor string and shape/,
+    );
+    expect(markup).toContain('A-Shape Major');
+    expect(markup).toContain('E-Shape Major');
+
+    // Проверка синхронизации: при сдвиге формы A-Shape Major на лад 10 получаем G#/Ab -> повторный поиск находит эту же позицию
+    const aShapeMajor = MOVABLE_BARRE_SHAPES.at(0);
+    expect(aShapeMajor).toBeDefined();
+    if (!aShapeMajor) return;
+
+    const shiftedPreview = buildBarreInstance(aShapeMajor, 10, highG);
+    const derivedRoot = shiftedPreview.symbol.replace(/(?:m7|m|7)$/, '');
+    const syncedMatches = findBarrePositionsForChord(derivedRoot, aShapeMajor.quality, highG, 11);
+
+    expect(syncedMatches.some((m) => m.preset.id === aShapeMajor.id && m.fretShift === 10)).toBe(
+      true,
+    );
   });
 });

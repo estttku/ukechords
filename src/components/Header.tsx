@@ -23,13 +23,13 @@ import { APP_VERSION } from '../assets/changelog';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import type { ModuleTab, TuningId } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
-import { CustomTuningBar } from './CustomTuningBar';
+import { resolveTuningStrings } from '../utils/preset-toml';
+import { CustomTuningManagerBar } from './CustomTuningManagerBar';
 import { LicenseModal } from './LicenseModal';
 import { ShortcutsModal } from './ShortcutsModal';
 
 /**
- * Отображает сквозную панель навигации и глобальных настроек в стиле редактора кода.
+ * Отображает сквозную панель навигации, выбор строя (включая пользовательские) и глобальные настройки.
  */
 export function Header(): ReactNode {
   const activeTab = useAppStore((s) => s.activeTab);
@@ -40,25 +40,27 @@ export function Header(): ReactNode {
   const setLocale = useAppStore((s) => s.setLocale);
   const tuningId = useAppStore((s) => s.tuningId);
   const setTuningId = useAppStore((s) => s.setTuningId);
+  const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
+  const editingTuningId = useAppStore((s) => s.editingCustomTuningId);
+  const setEditingTuningId = useAppStore((s) => s.setEditingCustomTuningId);
   const leftHanded = useAppStore((s) => s.leftHanded);
   const setLeftHanded = useAppStore((s) => s.setLeftHanded);
   const uiFontScale = useAppStore((s) => s.uiFontScale);
   const setUiFontScale = useAppStore((s) => s.setUiFontScale);
   const dismissedTipOfTheDay = useAppStore((s) => s.dismissedTipOfTheDay);
   const setDismissedTipOfTheDay = useAppStore((s) => s.setDismissedTipOfTheDay);
-  const tuningIdForStrings = useAppStore((s) => s.tuningId);
-  const customStringsForStrings = useAppStore((s) => s.customStrings);
+
   const activeStrings = useMemo(
-    () =>
-      tuningIdForStrings === 'custom'
-        ? customStringsForStrings
-        : getStandardTunings()[tuningIdForStrings],
-    [tuningIdForStrings, customStringsForStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isAddingTuning, setIsAddingTuning] = useState(false);
+  const [previousTuningId, setPreviousTuningId] = useState<TuningId>('high-g');
   const [draftFontScale, setDraftFontScale] = useState(uiFontScale);
   const { t } = createTranslator(locale);
 
@@ -83,24 +85,34 @@ export function Header(): ReactNode {
     { id: 'trainer', label: t('nav_trainer'), icon: <GraduationCap className="w-3.5 h-3.5" /> },
   );
 
+  const activeCustomTuningId = tuningId.startsWith('custom:') ? tuningId.slice(7) : null;
+  const gearTargetId = activeCustomTuningId ?? editingTuningId;
+  const editingTuning = editingTuningId
+    ? (customTunings.find((ct) => ct.id === editingTuningId) ?? null)
+    : null;
+
   return (
     <>
       <header className="no-print border-b border-border-subtle bg-bg-secondary sticky top-0 z-30">
         {/* Верхняя панель статуса и глобальных переключателей */}
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-12 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab('dashboard')}
-            title={t('nav_dashboard')}
-            className="flex items-center gap-2 text-left cursor-pointer group shrink-0"
-          >
-            <span className="font-code text-xs px-1.5 py-0.5 rounded bg-accent-purple/15 text-accent-purple border border-accent-purple/30 font-semibold">
-              &lt;UkeChords/&gt;
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              title={t('nav_dashboard')}
+              className="flex items-center text-left cursor-pointer group"
+            >
+              <span className="font-code text-xs px-1.5 py-0.5 rounded bg-accent-purple/15 text-accent-purple border border-accent-purple/30 font-semibold">
+                &lt;UkeChords/&gt;
+              </span>
+            </button>
+            <span className="hidden lg:inline text-xs text-fg-muted font-code select-text">
+              v{APP_VERSION}
             </span>
-            <span className="hidden lg:inline text-xs text-fg-muted font-code">v{APP_VERSION}</span>
-          </button>
+          </div>
 
-          {/* Глобальные контролы: Строй, Левша, Лицензия, Тема, Язык */}
+          {/* Глобальные контролы: Строй, Левша, Клавиши, Настройки, Лицензия, Тема, Язык */}
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
             <div className="flex items-center gap-1 bg-bg-tertiary border border-border-subtle rounded px-2 py-1">
               <span className="hidden sm:inline text-[11px] font-code text-fg-muted">
@@ -109,9 +121,26 @@ export function Header(): ReactNode {
               <select
                 aria-label={t('setting_tuning')}
                 title={t('setting_tuning')}
-                value={tuningId}
-                onChange={(e) => setTuningId(e.target.value as TuningId)}
-                className="bg-bg-tertiary font-code text-xs text-accent-cyan outline-none cursor-pointer"
+                value={
+                  isAddingTuning
+                    ? '__add_new__'
+                    : editingTuning
+                      ? `custom:${editingTuning.id}`
+                      : tuningId
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__add_new__') {
+                    setEditingTuningId(null);
+                    setPreviousTuningId(tuningId);
+                    setIsAddingTuning(true);
+                  } else {
+                    setIsAddingTuning(false);
+                    setEditingTuningId(null);
+                    setTuningId(val as TuningId);
+                  }
+                }}
+                className="bg-bg-tertiary font-code text-xs text-accent-cyan pr-1.5 outline-none cursor-pointer"
               >
                 <option value="high-g" className="bg-bg-secondary text-fg-primary">
                   {t('tuning_high_g')}
@@ -125,10 +154,50 @@ export function Header(): ReactNode {
                 <option value="d-tuning" className="bg-bg-secondary text-fg-primary">
                   {t('tuning_d_tuning')}
                 </option>
-                <option value="custom" className="bg-bg-secondary text-fg-primary">
-                  {t('tuning_custom')} ({activeStrings.join('-')})
+                {customTunings.map((ct) => {
+                  const notesStr = ct.strings.join('-');
+                  const displayLabel = ct.name === notesStr ? notesStr : `${ct.name} (${notesStr})`;
+                  return (
+                    <option
+                      key={ct.id}
+                      value={`custom:${ct.id}`}
+                      className="bg-bg-secondary text-accent-green"
+                    >
+                      ★ {displayLabel}
+                    </option>
+                  );
+                })}
+                <option
+                  value="__add_new__"
+                  className="bg-bg-secondary text-accent-orange font-bold"
+                >
+                  {t('tuning_custom')}
                 </option>
               </select>
+
+              {gearTargetId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingTuning(false);
+                    if (editingTuningId === gearTargetId) {
+                      setTuningId(previousTuningId);
+                      setEditingTuningId(null);
+                    } else {
+                      setPreviousTuningId(tuningId);
+                      setEditingTuningId(gearTargetId);
+                    }
+                  }}
+                  title={t('custom_tuning_edit_title')}
+                  className={`p-0.5 cursor-pointer ${
+                    editingTuningId === gearTargetId
+                      ? 'text-accent-cyan'
+                      : 'text-fg-muted hover:text-accent-cyan'
+                  }`}
+                >
+                  <Settings className="w-3 h-3" />
+                </button>
+              )}
             </div>
 
             <button
@@ -203,6 +272,17 @@ export function Header(): ReactNode {
           </div>
         </div>
 
+        <CustomTuningManagerBar
+          isCreating={isAddingTuning}
+          editingTuning={editingTuning}
+          initialStrings={activeStrings}
+          previousTuningId={previousTuningId}
+          onCloseCreate={() => {
+            setIsAddingTuning(false);
+            setEditingTuningId(null);
+          }}
+        />
+
         {settingsOpen && (
           <div className="border-t border-border-subtle/70 bg-bg-primary/90">
             <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-3 font-code text-xs">
@@ -271,7 +351,6 @@ export function Header(): ReactNode {
         )}
 
         {/* Панель вкладок модулей в стиле открытых табов IDE */}
-
         <nav className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-border-subtle/60">
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
@@ -280,7 +359,7 @@ export function Header(): ReactNode {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-code whitespace-nowrap border-b-2 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-code whitespace-nowrap border-b-2 cursor-pointer outline-none focus:outline-none ${
                   isActive
                     ? 'border-accent-purple text-fg-primary bg-bg-primary/60 font-semibold'
                     : 'border-transparent text-fg-muted hover:text-fg-primary hover:bg-bg-tertiary/40'
@@ -294,7 +373,6 @@ export function Header(): ReactNode {
         </nav>
       </header>
 
-      <CustomTuningBar />
       <LicenseModal isOpen={licenseOpen} onClose={() => setLicenseOpen(false)} />
       <ShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>

@@ -31,7 +31,7 @@ import {
 import { getFunctionalHarmonyGroups } from '../theory/functional-harmony';
 import { tokenizeProgression } from '../theory/progression-analyzer';
 import type { HarmonicFunction } from '../types/music';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 import { theoryWorkerClient } from '../workers/worker-client';
 
 function getFunctionTooltip(fn: HarmonicFunction, locale: 'ru' | 'en'): string {
@@ -68,10 +68,11 @@ export function AnalyzerView(): ReactNode {
   const setSelectedScale = useAppStore((s) => s.setSelectedScale);
   const tuningId = useAppStore((s) => s.tuningId);
   const customStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
 
   const activeStrings = useMemo(
-    () => (tuningId === 'custom' ? customStrings : getStandardTunings()[tuningId]),
-    [tuningId, customStrings],
+    () => resolveTuningStrings(tuningId, customStrings, customTunings),
+    [tuningId, customStrings, customTunings],
   );
 
   const { t } = createTranslator(locale);

@@ -47,7 +47,7 @@ function extractFretNumberLabels(markup: string): Array<{ x: number; fret: numbe
     const attrs = match.at(1) ?? '';
     const num = Number.parseInt(match.at(2) ?? '0', 10);
     const xMatch = attrs.match(/\bx="([^"]+)"/);
-    const yMatch = attrs.match(/\by="14"/);
+    const yMatch = attrs.match(/\by="11"/);
     if (xMatch && yMatch) {
       items.push({
         x: Number.parseFloat(xMatch.at(1) ?? '0'),
@@ -150,9 +150,9 @@ describe(`[${INSTRUMENT_HASH_PREFIX}fretboard] Горизонтальный гр
     // 3-й лад: в режиме правши X = 42 + 2.5 * 54 = 177, в режиме левши X = (706 - 42) - 2.5 * 54 = 529
     expect(rightPlaying?.cx).toBe(177);
     expect(leftPlaying?.cx).toBe(529);
-    // 1-я струна (stringIndex: 3) всегда находится на верхней линии грифа (rowIdx = 0 -> y = 24)
-    expect(rightPlaying?.cy).toBe(24);
-    expect(leftPlaying?.cy).toBe(24);
+    // 1-я струна (stringIndex: 3) всегда находится на верхней линии грифа (rowIdx = 0 -> y = 29)
+    expect(rightPlaying?.cy).toBe(29);
+    expect(leftPlaying?.cy).toBe(29);
   });
 
   test('Интерактивный выбор ладов для обратного определителя (selectedFrets) отображает точные имена нот даже в кастомном строе', () => {

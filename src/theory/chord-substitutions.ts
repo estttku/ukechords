@@ -338,17 +338,20 @@ export function describeChordFullName(chordSymbol: string, locale: 'ru' | 'en'):
 
   // Разбираем оставшиеся альтерации и надстройки (#5, b5, #9, b9, sus4, sus2, add9, add4)
   const modRules: Array<{ regex: RegExp; ru: string; en: string }> = Array.of(
-    { regex: /#5|\+5/, ru: 'с повышенной 5-й', en: 'sharp 5th' },
-    { regex: /b5|-5/, ru: 'с пониженной 5-й', en: 'flat 5th' },
-    { regex: /#9|\+9/, ru: 'с повышенной 9-й', en: 'sharp 9th' },
-    { regex: /b9|-9/, ru: 'с пониженной 9-й', en: 'flat 9th' },
-    { regex: /#11|\+11/, ru: 'с повышенной 11-й', en: 'sharp 11th' },
-    { regex: /b13|-13/, ru: 'с пониженной 13-й', en: 'flat 13th' },
-    { regex: /sus4/, ru: 'с задержанием 4-й (sus4)', en: 'suspended 4th' },
-    { regex: /sus2/, ru: 'с задержанием 2-й (sus2)', en: 'suspended 2nd' },
-    { regex: /add9/, ru: 'с добавленной 9-й (add9)', en: 'added 9th' },
-    { regex: /add4/, ru: 'с добавленной 4-й (add4)', en: 'added 4th' },
-    { regex: /add2/, ru: 'с добавленной 2-й (add2)', en: 'added 2nd' },
+    { regex: /#5|\+5/, ru: 'повышенной 5-й', en: 'sharp 5th' },
+    { regex: /b5|-5/, ru: 'пониженной 5-й', en: 'flat 5th' },
+    { regex: /#9|\+9/, ru: 'повышенной 9-й', en: 'sharp 9th' },
+    { regex: /b9|-9/, ru: 'пониженной 9-й', en: 'flat 9th' },
+    { regex: /#11|\+11/, ru: 'повышенной 11-й', en: 'sharp 11th' },
+    { regex: /b13|-13/, ru: 'пониженной 13-й', en: 'flat 13th' },
+    { regex: /sus4/, ru: 'задержанием 4-й (sus4)', en: 'suspended 4th' },
+    { regex: /sus2/, ru: 'задержанием 2-й (sus2)', en: 'suspended 2nd' },
+    { regex: /add13/, ru: 'добавленной 13-й (add13)', en: 'added 13th' },
+    { regex: /add11/, ru: 'добавленной 11-й (add11)', en: 'added 11th' },
+    { regex: /add9/, ru: 'добавленной 9-й (add9)', en: 'added 9th' },
+    { regex: /add6/, ru: 'добавленной 6-й (add6)', en: 'added 6th' },
+    { regex: /add4/, ru: 'добавленной 4-й (add4)', en: 'added 4th' },
+    { regex: /add2/, ru: 'добавленной 2-й (add2)', en: 'added 2nd' },
   );
 
   const mods: string[] = [];
@@ -358,7 +361,9 @@ export function describeChordFullName(chordSymbol: string, locale: 'ru' | 'en'):
     }
   }
 
-  const modText = mods.length > 0 ? ` ${mods.join(', ')}` : '';
+  const modText =
+    mods.length > 0 ? (locale === 'ru' ? ` с ${mods.join(', ')}` : ` ${mods.join(', ')}`) : '';
+
   const bassText = bassNote
     ? locale === 'ru'
       ? ` (с басом ${formatNoteLocalized(bassNote, 'ru')})`

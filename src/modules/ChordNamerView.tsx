@@ -6,7 +6,7 @@ import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import { detectUkuleleChordsDetailed } from '../theory/chord-namer';
 import { describeChordFullName } from '../theory/chord-substitutions';
-import { getStandardTunings } from '../utils/preset-toml';
+import { resolveTuningStrings } from '../utils/preset-toml';
 
 /**
  * Отображает интерактивный гриф для обратного распознавания аккорда по аппликатуре.
@@ -18,12 +18,10 @@ export function ChordNamerView(): ReactNode {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const tuningIdForStrings = useAppStore((s) => s.tuningId);
   const customStringsForStrings = useAppStore((s) => s.customStrings);
+  const customTunings = useAppStore((s) => s.customTunings);
   const activeStrings = useMemo(
-    () =>
-      tuningIdForStrings === 'custom'
-        ? customStringsForStrings
-        : getStandardTunings()[tuningIdForStrings],
-    [tuningIdForStrings, customStringsForStrings],
+    () => resolveTuningStrings(tuningIdForStrings, customStringsForStrings, customTunings),
+    [tuningIdForStrings, customStringsForStrings, customTunings],
   );
   const { t } = createTranslator(locale);
 
