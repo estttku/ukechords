@@ -13,7 +13,11 @@ import { type DropdownOptionItem, SearchableDropdown } from '../components/Searc
 import { VoicingBadgesLine } from '../components/VoicingBadgesLine';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
-import { getPlayableChordSuffixes, PRIMARY_CHORD_TYPES } from '../theory/chord-catalog';
+import {
+  formatChordSuffixDisplay,
+  getPlayableChordSuffixes,
+  PRIMARY_CHORD_TYPES,
+} from '../theory/chord-catalog';
 import { generateChordVoicings, type VoicingOmissionMode } from '../theory/chord-generator';
 import {
   describeChordFullName,
@@ -146,14 +150,20 @@ export function ChordsView(): ReactNode {
     const rawList = playableSuffixes.includes(type)
       ? playableSuffixes
       : Array.of(type, ...playableSuffixes);
-    return rawList.map((suf) => {
+    const seenLabels = new Set<string>();
+    const options: DropdownOptionItem[] = [];
+    for (const suf of rawList) {
+      const label = formatChordSuffixDisplay(suf);
+      if (seenLabels.has(label) && suf !== type) continue;
+      seenLabels.add(label);
       const itemSym = suf === 'maj' ? root : `${root}${suf}`;
-      return {
+      options.push({
         value: suf,
-        label: suf === 'maj' ? 'Major' : suf,
+        label,
         tooltip: describeChordFullName(itemSym, locale),
-      };
-    });
+      });
+    }
+    return options;
   }, [playableSuffixes, type, root, locale]);
 
   const oneFingerNeighbors = useMemo(() => {

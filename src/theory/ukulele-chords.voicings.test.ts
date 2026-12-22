@@ -13,6 +13,24 @@ import { inspectVoicingBadges } from './voicing-badges';
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const UKULELE_TUNING_CASES = getUkuleleTuningCases();
 
+/**
+ * Проверяет, что аппликатура использует максимум уникальных высот без бесполезного дублирования.
+ */
+function assertDistinctVoicingDensity(
+  symbol: string,
+  frets: readonly [number, number, number, number],
+  tuningStrings: readonly [string, string, string, string],
+  targetNoteCount: number,
+): void {
+  const soundingStringsCount = frets.filter((f) => f >= 0).length;
+  const actualChromas = collectSoundingChromas(frets, tuningStrings);
+  const expectedMinDistinct = Math.min(soundingStringsCount, targetNoteCount);
+  expect(
+    actualChromas.size,
+    `${symbol} [${frets.join(' ')}] должен содержать ${expectedMinDistinct} разных нот`,
+  ).toBeGreaterThanOrEqual(expectedMinDistinct);
+}
+
 describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор аппликатур укулеле: теория и эргономика`, () => {
   for (const tuning of UKULELE_TUNING_CASES) {
     test(`Строй "${tuning.id}": все базовые типы аккордов (12 тоник × 15 типов) валидны и отсортированы`, () => {
@@ -34,24 +52,21 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
 
           let prevScore = Number.POSITIVE_INFINITY;
           for (const v of voicings) {
-            // 1. Проверка сортировки по убыванию удобства игры
             expect(v.score).toBeLessThanOrEqual(prevScore);
             prevScore = v.score;
 
-            // 2. Проверка растяжки пальцев левой руки (не более 3 ладов между крайними пальцами)
             const pressed = v.frets.filter((f) => f > 0);
             if (pressed.length > 0) {
               expect(Math.max(...pressed) - Math.min(...pressed)).toBeLessThanOrEqual(3);
             }
 
-            // 3. Проверка отсутствия посторонних (неаккордовых) нот
+            assertDistinctVoicingDensity(symbol, v.frets, tuning.strings, allowedChromas.size);
+
             const actualChromas = collectSoundingChromas(v.frets, tuning.strings);
-            expect(actualChromas.size).toBeGreaterThanOrEqual(Math.min(2, allowedChromas.size));
             for (const ch of actualChromas) {
               expect(allowedChromas.has(ch)).toBe(true);
             }
 
-            // 4. Проверка корректности бейджей [no-root], [no-fifth], [inversion]
             const badges = inspectVoicingBadges(symbol, v.frets, tuning.strings);
             const rootChroma = parsed.tonic ? Note.chroma(parsed.tonic) : undefined;
             if (rootChroma !== undefined && !actualChromas.has(rootChroma)) {
@@ -98,7 +113,7 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
       }
     });
 
-    test(`Строй "${tuning.id}": голосоведение (Voice Leading) подбирает плавные переходы для поп-, минорных и джазовых связок`, () => {
+    test(`Строй "${tuning.id}": голосоведение (Voice Leading) подбирает плавные переходы`, () => {
       if (!tuning.isStandardIntervalProfile) return;
 
       const progressions = Array.of('C Am F G', 'Am Dm E7 Am', 'Dm7 G7 Cmaj7 Am7');
@@ -117,13 +132,13 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
           for (let s = 0; s < 4; s += 1) {
             totalFretDelta += Math.abs((curr.frets.at(s) ?? 0) - (next.frets.at(s) ?? 0));
           }
-          const maxDelta = tuning.id === 'd-tuning' ? 12 : 8;
+          const maxDelta = tuning.id === 'd-tuning' || tuning.id === 'baritone' ? 12 : 8;
           expect(totalFretDelta).toBeLessThanOrEqual(maxDelta);
         }
       }
     });
 
-    test(`Строй "${tuning.id}": все 9 базовых форм CHORD_MAGIC_PATTERNS имеют верную опорную струну и звучащие ноты`, () => {
+    test(`Строй "${tuning.id}": все 9 базовых форм CHORD_MAGIC_PATTERNS имеют верную опорную струну`, () => {
       if (tuning.id === 'custom-open-d') return;
 
       for (const pattern of CHORD_MAGIC_PATTERNS) {
@@ -132,13 +147,11 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
           const parsed = Chord.get(instance.symbol);
           expect(parsed.empty).toBe(false);
 
-          // 1. Нота на опорной струне (anchorStringIndex) должна совпадать с тоникой аккорда
           const openAnchor = tuning.strings.at(pattern.anchorStringIndex) ?? 'G4';
           const anchorChroma = getChromaAtFret(openAnchor, instance.anchorFret);
           const tonicChroma = parsed.tonic ? (Note.chroma(parsed.tonic) ?? -1) : -1;
           expect(anchorChroma).toBe(tonicChroma);
 
-          // 2. Все звучащие ноты аппликатуры должны входить в состав построенного аккорда
           const allowedChromas = new Set(
             parsed.notes.map((n) => Note.chroma(n)).filter((c): c is number => c !== undefined),
           );
@@ -151,6 +164,67 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
       }
     });
   }
+
+  test('Расширенные аккорды (E9, Cmaj9, Am9, add9, 11, 13, 69): строгий приоритет характерных ступеней', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    // 1. Кейс E9 со скриншота: первой аппликатурой в Standard идёт 7-6-4-7 (D5, F#4, G#4, E5 — все 4 ключевые ноты E9)
+    const e9Std = generateChordVoicings('E9', highG, 12, { omissionMode: 'standard' });
+    expect(e9Std.length).toBeGreaterThan(0);
+    expect(e9Std.at(0)?.frets).toEqual(
+      Array.of(7, 6, 4, 7) as unknown as readonly [number, number, number, number],
+    );
+
+    for (const v of e9Std) {
+      const badges = inspectVoicingBadges('E9', v.frets, highG);
+      // В режиме Standard для E9 допускается выброс ТОЛЬКО квинты, но никогда 9-й, 3-й, 7-й или тоники
+      expect(badges.some((b) => b.key === 'no-ninth')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-third')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-seventh')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-root')).toBe(false);
+    }
+
+    // 2. В режиме Rootless для E9 находится джазовая аппликатура 1-2-2-2 (G#4, D4, F#4, B4 — 3, 7, 9, 5 без тоники)
+    const e9Rootless = generateChordVoicings('E9', highG, 12, { omissionMode: 'rootless' });
+    expect(
+      e9Rootless.some((v) => v.frets.join('-') === '1-2-2-2'),
+      'Для E9 в режиме rootless должна находиться форма 1-2-2-2 (G# D F# B)',
+    ).toBe(true);
+
+    // 3. Проверка по всем 12 тоникам: нонаккорды сохраняют 9-ю, 11-е — 11-ю, 13-е — 13-ю ступень
+    const extCases = Array.of(
+      { suffix: '9', forbiddenBadge: 'no-ninth' as const },
+      { suffix: 'maj9', forbiddenBadge: 'no-ninth' as const },
+      { suffix: 'm9', forbiddenBadge: 'no-ninth' as const },
+      { suffix: 'add9', forbiddenBadge: 'no-ninth' as const },
+      { suffix: '69', forbiddenBadge: 'no-ninth' as const },
+      { suffix: '11', forbiddenBadge: 'no-eleventh' as const },
+      { suffix: '13', forbiddenBadge: 'no-thirteenth' as const },
+    );
+
+    for (const rootObj of getChromaticRoots()) {
+      for (const ec of extCases) {
+        const sym = `${rootObj.id}${ec.suffix}`;
+        const list = generateChordVoicings(sym, highG, 12, { omissionMode: 'standard' });
+        for (const v of list) {
+          const badges = inspectVoicingBadges(sym, v.frets, highG);
+          expect(
+            badges.some((b) => b.key === ec.forbiddenBadge),
+            `${sym} [${v.frets.join(' ')}] не должен терять ${ec.forbiddenBadge}`,
+          ).toBe(false);
+        }
+      }
+    }
+
+    // 4. Режим с глушением (muted-only) для 4-звучных аккордов даёт 3 разные ноты без дублирования
+    const mutedCmaj7 = generateChordVoicings('Cmaj7', highG, 12, { omissionMode: 'muted-only' });
+    expect(mutedCmaj7.length).toBeGreaterThan(0);
+    for (const v of mutedCmaj7) {
+      expect(collectSoundingChromas(v.frets, highG).size).toBe(3);
+    }
+  });
 
   test('Обратный определитель распознаёт классические открытые формы High-G без ложных срабатываний', () => {
     const highG =

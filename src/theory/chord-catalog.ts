@@ -125,3 +125,20 @@ export function getPlayableChordSuffixes(
     return generateChordVoicings(sym, tuningStrings, 12, options).length > 0;
   });
 }
+
+/**
+ * Преобразует внутренние коды суффиксов Tonal (mMaj7b6, mM9, oM7, Mb5) в общепринятую музыкальную запись.
+ */
+export function formatChordSuffixDisplay(rawSuffix: string): string {
+  if (rawSuffix === 'maj' || rawSuffix === 'M') return 'Major';
+  return rawSuffix
+    .replace(/^m(?:Maj|M)(\d+)(.*)$/, 'm(maj$1)$2')
+    .replace(/^mb6M7$/, 'm(maj7)b6')
+    .replace(/^o7M7$/, 'dim7(maj7)')
+    .replace(/^oM7$/, 'dim(maj7)')
+    .replace(/^Mb5$/, '(b5)')
+    .replace(/^m11A$/, 'm11#11')
+    .replace(/^Madd/, 'add')
+    .replace(/^M#5/, 'maj#5')
+    .replace(/^M(\d+)/, 'maj$1');
+}
