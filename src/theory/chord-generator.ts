@@ -11,6 +11,7 @@ export interface VoicingSearchOptions {
 
 interface ChordToneProfile {
   rootChroma: number;
+  bassChroma: number | undefined;
   fifthChroma: number | undefined;
   fifthInterval: string | undefined;
   essentialChromas: ReadonlySet<number>;
@@ -52,7 +53,7 @@ function buildChordToneProfile(
       fifthInterval = iv;
     }
 
-    // В 6-звучных аккордах (11/13) могут опускаться только НАТУРАЛЬНЫЕ промежуточные надстройки (9M, 11P),
+    // В 6- и 7-звучных аккордах (11/13, 13#11) могут опускаться только НАТУРАЛЬНЫЕ промежуточные надстройки (9M, 11P),
     // но альтерированные надстройки (9m/9A/11A/13m), вершина аккорда, терция, септима и dim7 всегда обязательны.
     const isSecondaryExtensionInSixNoteChord =
       parsed.notes.length >= 6 &&
@@ -74,6 +75,7 @@ function buildChordToneProfile(
 
   return {
     rootChroma,
+    bassChroma,
     fifthChroma,
     fifthInterval,
     essentialChromas,
@@ -90,6 +92,7 @@ function buildVoicingMetadata(
   frets: readonly [number, number, number, number],
   profile: ChordToneProfile,
   stringChromas: readonly [number, number, number, number],
+  tuningStrings: readonly [string, string, string, string],
 ): ChordVoicing {
   const pressedFrets = frets.filter((f) => f > 0);
   const minFret = pressedFrets.length > 0 ? Math.min(...pressedFrets) : 0;
@@ -140,11 +143,11 @@ function buildVoicingMetadata(
   score += presentChromas.size * 7;
 
   // Аппликатура с основным тоном (1P) всегда приоритетнее rootless-формы в общих списках
-  // (разница 85 баллов перекрывает даже бонус 3 открытых струн + низкую позицию у rootless-форм вроде 0-0-0-2 на D13sus4)
+  // (разница 120 баллов перекрывает даже высокие позиции 10-12 лада против открытых rootless-форм в нестандартных строях)
   if (hasRoot) {
-    score += 45;
+    score += 65;
   } else {
-    score -= 40;
+    score -= 55;
   }
 
   // Штрафуем потерю характерных ступеней (терции, септимы и старших надстроек 9/11/13)
@@ -157,6 +160,26 @@ function buildVoicingMetadata(
 
   if (stringChromas.at(1) === profile.rootChroma || stringChromas.at(0) === profile.rootChroma) {
     score += 4;
+  }
+
+  // В слэш-аккордах (например, C/E или C/G) заданный бас обязан звучать в самом нижнем голосе по высоте
+  if (profile.bassChroma !== undefined) {
+    let lowestMidi = Number.POSITIVE_INFINITY;
+    let lowestChroma = -1;
+    frets.forEach((fret, idx) => {
+      if (fret < 0) return;
+      const openMidi = Note.midi(tuningStrings.at(idx) ?? 'C4') ?? 60;
+      const midi = openMidi + fret;
+      if (midi < lowestMidi) {
+        lowestMidi = midi;
+        lowestChroma = stringChromas.at(idx) ?? -1;
+      }
+    });
+    if (lowestChroma === profile.bassChroma) {
+      score += 40;
+    } else {
+      score -= 90;
+    }
   }
 
   return {
@@ -210,6 +233,19 @@ export function generateChordVoicings(
   const profile = buildChordToneProfile(parsed, bassChroma);
   const { rootChroma, fifthChroma, fifthInterval, essentialChromas, allTargetChromas } = profile;
 
+  // Определяем максимальный восходящий шаг между соседними струнами:
+  // возвратная 4-я струна в High-G (G4 -> C4, mNext < mCur) не считается широким строем,
+  // а для квинтовых строёв (CGDA / GDAE, где mNext - mCur === 7) допускаем растяжку до 4 ладов.
+  let maxAscendingStep = 0;
+  for (let i = 0; i < tuningStrings.length - 1; i += 1) {
+    const mCur = Note.midi(tuningStrings.at(i) ?? 'C4') ?? 60;
+    const mNext = Note.midi(tuningStrings.at(i + 1) ?? 'C4') ?? 60;
+    if (mNext > mCur) {
+      maxAscendingStep = Math.max(maxAscendingStep, mNext - mCur);
+    }
+  }
+  const maxFretSpan = maxAscendingStep >= 6 ? 4 : 3;
+
   const candidateFretsPerString = tuningStrings.map((openNote) => {
     const validFrets: number[] = allowMutedStrings ? Array.of(-1) : [];
     for (let fret = 0; fret <= maxFretLimit; fret += 1) {
@@ -249,7 +285,7 @@ export function generateChordVoicings(
           if (nonZero.length > 0) {
             const maxPressed = Math.max(...nonZero);
             const minPressed = Math.min(...nonZero);
-            if (maxPressed - minPressed > 3) continue;
+            if (maxPressed - minPressed > maxFretSpan) continue;
             // С открытой струной не играем высокие позиции выше 5-го лада (исключаем формы вида 7-8-0-9)
             if (hasOpen && maxPressed > 5) continue;
           }
@@ -301,8 +337,7 @@ export function generateChordVoicings(
                 omissionMode === 'all' ||
                 allTargetChromas.size >= 4);
 
-            const canOmitNonEssential =
-              !isEssential && allTargetChromas.size >= 6 && presentChromas.has(rootChroma);
+            const canOmitNonEssential = !isEssential && allTargetChromas.size >= 6;
 
             if (!canOmitRoot && !canOmitFifth && !canOmitNonEssential) {
               isValidVoicing = false;
@@ -317,7 +352,7 @@ export function generateChordVoicings(
               number,
               number,
             ];
-            results.push(buildVoicingMetadata(combo, profile, chromasTuple));
+            results.push(buildVoicingMetadata(combo, profile, chromasTuple, tuningStrings));
           }
         }
       }
@@ -330,3 +365,4 @@ export function generateChordVoicings(
   voicingCache.set(cacheKey, topVoicings);
   return topVoicings;
 }
+

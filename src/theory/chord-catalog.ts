@@ -118,7 +118,7 @@ export function getAllTonalChordSuffixes(): readonly string[] {
 export function getPlayableChordSuffixes(
   root: string,
   tuningStrings: readonly [string, string, string, string],
-  options: VoicingSearchOptions = {},
+  options: VoicingSearchOptions = { omissionMode: 'all' },
 ): string[] {
   return getAllTonalChordSuffixes().filter((suf) => {
     const sym = suf === 'maj' ? root : `${root}${suf}`;

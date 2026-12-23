@@ -7,6 +7,7 @@ import {
   getPlayableChordSuffixes,
   PRIMARY_CHORD_TYPES,
 } from './chord-catalog';
+import { describeChordFullName } from './chord-substitutions';
 import { generateChordVoicings } from './chord-generator';
 import { buildMagicChordInstance, CHORD_MAGIC_PATTERNS } from './chord-magic-data';
 import { findMagicShapesForChord } from './chord-magic-lookup';
@@ -255,6 +256,7 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     }
   });
 
+
   test('Обратный определитель распознаёт классические открытые формы High-G без ложных срабатываний', () => {
     const highG =
       UKULELE_TUNING_CASES.at(0)?.strings ??
@@ -274,9 +276,8 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     const allSuffixes = getAllTonalChordSuffixes();
     expect(allSuffixes.length).toBeGreaterThan(90);
 
-    const standardTunings = UKULELE_TUNING_CASES.filter((t) => t.isStandardIntervalProfile);
-
-    for (const tuning of standardTunings) {
+    // Проверяем ВСЕ строи (включая Baritone D-G-B-E, Low-G, D-tuning и Slack-Key), а не только стандартный профиль
+    for (const tuning of UKULELE_TUNING_CASES) {
       for (const rootObj of getChromaticRoots()) {
         for (const suf of allSuffixes) {
           const symbol = suf === 'maj' ? rootObj.id : `${rootObj.id}${suf}`;
@@ -316,10 +317,7 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
 
           // 2. Если существует хотя бы одна аппликатура с основным тоном (1P), она ОБЯЗАНА стоять на 1-м месте (#1)
           const hasAnyRootedVoicing = allVoicings.some(
-            (v) =>
-              !inspectVoicingBadges(symbol, v.frets, tuning.strings).some(
-                (b) => b.key === 'no-root',
-              ),
+            (v) => !inspectVoicingBadges(symbol, v.frets, tuning.strings).some((b) => b.key === 'no-root'),
           );
           const firstVoicing = allVoicings.at(0);
           if (hasAnyRootedVoicing && firstVoicing) {
@@ -338,11 +336,14 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
           const hasSecond = parsed.intervals.some((iv) => /^2/.test(iv));
           const hasThird = parsed.intervals.some((iv) => /^3/.test(iv));
           const hasFourth = parsed.intervals.some((iv) => /^4/.test(iv));
+          const hasAlteredFifth = parsed.intervals.some((iv) => iv === '5d' || iv === '5A');
           const hasSixth = parsed.intervals.some((iv) => /^6/.test(iv));
           const hasSeventh = parsed.intervals.some((iv) => /^7/.test(iv));
           const hasNinth = parsed.intervals.some((iv) => /^9/.test(iv));
           const hasAlteredNinth = parsed.intervals.some((iv) => iv === '9m' || iv === '9A');
+          const hasEleventh = parsed.intervals.some((iv) => /^11/.test(iv));
           const hasAlteredEleventh = parsed.intervals.includes('11A');
+          const hasThirteenth = parsed.intervals.some((iv) => /^13/.test(iv));
 
           for (const v of allVoicings) {
             // 3а. Биомеханика и физическая играбельность аппликатуры
@@ -400,16 +401,32 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
                 `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял септиму`,
               ).toBe(false);
             }
-            if (hasAlteredNinth && hasNinth) {
+            // В трезвучиях и 4-звучных аккордах альтерированная квинта (b5/#5) никогда не выбрасывается
+            if (hasAlteredFifth && parsed.notes.length <= 4) {
               expect(
-                badges.some((b) => b.key === 'no-ninth'),
-                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял альтерированную 9-ю (b9/#9)`,
+                badges.some((b) => b.key === 'no-fifth'),
+                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял альтерированную квинту (b5/#5)`,
               ).toBe(false);
             }
-            if (hasAlteredEleventh) {
+            // В нонаккордах (без 11/13) и при альтерации b9/#9 9-я ступень обязательна
+            if (hasNinth && (hasAlteredNinth || (!hasEleventh && !hasThirteenth))) {
+              expect(
+                badges.some((b) => b.key === 'no-ninth'),
+                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял характерную 9-ю ступень`,
+              ).toBe(false);
+            }
+            // В ундецимаккордах (без 13) и при альтерации #11 11-я ступень обязательна
+            if (hasEleventh && (hasAlteredEleventh || !hasThirteenth)) {
               expect(
                 badges.some((b) => b.key === 'no-eleventh'),
-                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял альтерированную 11-ю (#11)`,
+                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял характерную 11-ю ступень`,
+              ).toBe(false);
+            }
+            // В терцдецимаккордах 13-я ступень (13 / b13) обязательна всегда
+            if (hasThirteenth) {
+              expect(
+                badges.some((b) => b.key === 'no-thirteenth'),
+                `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял 13-ю ступень`,
               ).toBe(false);
             }
           }
@@ -475,16 +492,458 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
       expect(voicings.length).toBeGreaterThan(0);
 
       for (const v of voicings) {
-        const soundingNotes = v.frets
+        const soundingChromas = v.frets
           .map((fret, idx) => {
             if (fret < 0) return null;
             const openNote = highG[idx] ?? 'C4';
             const midi = (Note.midi(openNote) ?? 60) + fret;
-            return Note.pitchClass(Note.fromMidi(midi));
+            return Note.chroma(Note.fromMidi(midi)) ?? null;
           })
-          .filter((n): n is string => n !== null);
-        expect(soundingNotes).toContain(item.bass);
+          .filter((c): c is number => c !== null);
+        const bassChroma = Note.chroma(item.bass);
+        expect(bassChroma).toBeDefined();
+        if (bassChroma !== undefined) {
+          expect(soundingChromas).toContain(bassChroma);
+        }
       }
     }
   });
+
+  test('Согласованность каталога getPlayableChordSuffixes: каждый суффикс в списке реально строится, а играбельные не теряются', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const playable = new Set(getPlayableChordSuffixes('C', highG));
+    const allSuffixes = getAllTonalChordSuffixes();
+
+    for (const suf of allSuffixes) {
+      const symbol = suf === 'maj' ? 'C' : `C${suf}`;
+      const voicings = generateChordVoicings(symbol, highG, 12, { omissionMode: 'all' });
+
+      if (playable.has(suf)) {
+        expect(
+          voicings.length,
+          `Суффикс "${suf}" попал в список доступных, но не дал ни одной аппликатуры для ${symbol}`,
+        ).toBeGreaterThan(0);
+      } else {
+        expect(
+          voicings.length,
+          `Суффикс "${suf}" имеет ${voicings.length} аппликатур для ${symbol}, но скрыт из выпадающего списка`,
+        ).toBe(0);
+      }
+    }
+  });
+
+  test('Round-trip (Генератор -> Обратный определитель): базовые и популярные аккорды узнаются обратно без энгармонических потерь', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const coreSuffixes = PRIMARY_CHORD_TYPES.map((t) => t.id);
+
+    for (const rootObj of getChromaticRoots()) {
+      for (const suf of coreSuffixes) {
+        const symbol = suf === 'maj' ? rootObj.id : `${rootObj.id}${suf}`;
+        const stdVoicings = generateChordVoicings(symbol, highG, 12, { omissionMode: 'standard' });
+        const voicings =
+          stdVoicings.length > 0
+            ? stdVoicings
+            : generateChordVoicings(symbol, highG, 12, {
+                omissionMode: 'standard',
+                allowMutedStrings: true,
+              });
+        const best = voicings.at(0);
+        expect(best, `Нет ни одной аппликатуры для ${symbol}`).toBeDefined();
+        if (!best) continue;
+
+        const detected = detectUkuleleChordsDetailed(best.frets, highG);
+        const allFound = Object.values(detected)
+          .flat()
+          .filter((item): item is string => typeof item === 'string');
+        const targetParsed = Chord.get(symbol);
+        const targetRootChroma = Note.chroma(targetParsed.tonic ?? rootObj.id);
+
+        const isRecognized = allFound.some((cand) => {
+          const baseCand = (cand.split('/').at(0) ?? cand).replace(/no5$/, '');
+          const candParsed = Chord.get(baseCand);
+          return (
+            Note.chroma(candParsed.tonic ?? '') === targetRootChroma &&
+            candParsed.aliases.some((al) => targetParsed.aliases.includes(al))
+          );
+        });
+
+        expect(
+          isRecognized,
+          `Round-trip сбой: ${symbol} -> [${best.frets.join(' ')}] не распознан обратно (найдено: ${allFound.join(', ')})`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test('Инвариант standard[0] === all[0], уникальность frets, монотонность score и полнота русских описаний для всех суффиксов', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const allSuffixes = getAllTonalChordSuffixes();
+
+    for (const suf of allSuffixes) {
+      const symbol = suf === 'maj' ? 'C' : `C${suf}`;
+
+      // 1. Текстовое описание аккорда на русском и английском не должно быть пустым или содержать сырые коды
+      const ruDesc = describeChordFullName(symbol, 'ru');
+      const enDesc = describeChordFullName(symbol, 'en');
+      expect(ruDesc.trim().length, `Пустое RU-описание для ${symbol}`).toBeGreaterThan(3);
+      expect(enDesc.trim().length, `Пустое EN-описание для ${symbol}`).toBeGreaterThan(3);
+      expect(ruDesc).not.toMatch(/undefined|null|o7M7|mb6M7|m11A/);
+
+      const std = generateChordVoicings(symbol, highG, 12, { omissionMode: 'standard' });
+      const all = generateChordVoicings(symbol, highG, 12, { omissionMode: 'all' });
+
+      // 2. Если в 'standard' есть аппликатуры, лучшая форма (#1) в 'all' обязана совпадать со 'standard'
+      if (std.length > 0 && all.length > 0) {
+        expect(
+          all.at(0)?.frets,
+          `${symbol}: первая карточка прыгает при переключении Стандарт [${std.at(0)?.frets.join(' ')}] -> Все [${all.at(0)?.frets.join(' ')}]`,
+        ).toEqual(std.at(0)?.frets);
+      }
+
+      // 3. Отсутствие дубликатов frets и строгая монотонность score
+      const seenFrets = new Set<string>();
+      for (let i = 0; i < all.length; i += 1) {
+        const cur = all.at(i);
+        if (!cur) continue;
+        const key = cur.frets.join(',');
+        expect(seenFrets.has(key), `${symbol}: дубликат аппликатуры [${key}]`).toBe(false);
+        seenFrets.add(key);
+
+        const next = all.at(i + 1);
+        if (next) {
+          expect(cur.score >= next.score, `${symbol}: нарушена сортировка score`).toBe(true);
+        }
+      }
+    }
+  });
+
+  test('Режим с глушением (allowMutedStrings): в трезвучиях сохраняются все 3 ступени, без дублирования в ущерб квинте', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const triads = Array.of('C', 'Cm', 'Cdim', 'Caug', 'Csus2', 'Csus4');
+    for (const sym of triads) {
+      const withMuted = generateChordVoicings(sym, highG, 12, {
+        omissionMode: 'standard',
+        allowMutedStrings: true,
+      });
+      for (const v of withMuted) {
+        const badges = inspectVoicingBadges(sym, v.frets, highG);
+        expect(
+          badges.some((b) => b.key === 'no-fifth'),
+          `Трезвучие ${sym} [${v.frets.join(' ')}] с глушением потеряло квинту`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  test('Строгие правила гармонии: в 4-звучных аккордах с b5/#5 (m7b5, 7b5, 7#5) квинта не выбрасывается даже в режиме omit-fifth/all', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const alteredFifthFourNoteChords = Array.of('Cm7b5', 'C7b5', 'C7#5', 'Cmaj7#5', 'Cm7#5');
+    for (const sym of alteredFifthFourNoteChords) {
+      const all = generateChordVoicings(sym, highG, 12, { omissionMode: 'all' });
+      expect(all.length).toBeGreaterThan(0);
+      for (const v of all) {
+        const badges = inspectVoicingBadges(sym, v.frets, highG);
+        expect(
+          badges.some((b) => b.key === 'no-fifth'),
+          `${sym} [${v.frets.join(' ')}] выбросил альтерированную квинту и потерял свою функцию`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  test('Аккорды 6/9 (C69, Cm69): на 4 струнах выбрасывают только квинту (5P), сохраняя одновременно 1P, 3, 6M и 9M', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    for (const sym of Array.of('C69', 'Cm69')) {
+      const std = generateChordVoicings(sym, highG, 12, { omissionMode: 'standard' });
+      expect(std.length).toBeGreaterThan(0);
+      const best = std.at(0);
+      expect(best).toBeDefined();
+      if (!best) continue;
+
+      const badges = inspectVoicingBadges(sym, best.frets, highG);
+      expect(badges.some((b) => b.key === 'no-root')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-third')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-sixth')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-ninth')).toBe(false);
+      expect(badges.some((b) => b.key === 'no-fifth')).toBe(true);
+    }
+  });
+
+  test('Guide tones (терция + септима): ни один септаккорд или надстроечный аккорд (7, 9, 11, 13) не теряет тритон/терцию/септиму', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const extendedChords = Array.of(
+      'C7', 'Cm7', 'Cmaj7', 'CmMaj7',
+      'C9', 'Cm9', 'Cmaj9', 'C7b9', 'C7#9',
+      'C11', 'Cm11', 'C7#11', 'Cmaj7#11',
+      'C13', 'Cm13', 'Cmaj13', 'C13b9', 'C13#9', 'C13#11',
+    );
+
+    for (const sym of extendedChords) {
+      const all = generateChordVoicings(sym, highG, 12, { omissionMode: 'all' });
+      expect(all.length, `Нет аппликатур для ${sym}`).toBeGreaterThan(0);
+      for (const v of all) {
+        const badges = inspectVoicingBadges(sym, v.frets, highG);
+        expect(
+          badges.some((b) => b.key === 'no-third'),
+          `${sym} [${v.frets.join(' ')}] потерял guide-tone терцию`,
+        ).toBe(false);
+        expect(
+          badges.some((b) => b.key === 'no-seventh'),
+          `${sym} [${v.frets.join(' ')}] потерял guide-tone септиму`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  test('Теория голосоведения (Voicing): широкое расположение (0 0 0 2) в Cmaj7 ценится выше тесного полутонового кластера (4 0 0 3)', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const cmaj7 = generateChordVoicings('Cmaj7', highG, 12, { omissionMode: 'standard' });
+    const idxOpen = cmaj7.findIndex((v) => v.frets.join(',') === '0,0,0,2');
+    const idxCluster = cmaj7.findIndex((v) => v.frets.join(',') === '4,0,0,3');
+
+    expect(idxOpen).toBe(0);
+    if (idxCluster !== -1) {
+      expect(idxOpen < idxCluster).toBe(true);
+    }
+  });
+
+  test('Симметричные аккорды (dim7 и aug): в обратном определителе присутствуют все энгармонические трактовки', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    // 2 3 2 3 = A4, Eb4, F#4, C5 -> симметричный dim7 (Cdim7 / Ebdim7 / F#dim7 / Adim7)
+    const dimDetected = detectUkuleleChordsDetailed(
+      Array.of(2, 3, 2, 3) as unknown as readonly [number, number, number, number],
+      highG,
+    );
+    const dimAll = Object.values(dimDetected)
+      .flat()
+      .filter((item): item is string => typeof item === 'string');
+    const dimChromas = new Set(
+      dimAll
+        .map((name) => Note.chroma(Chord.get(name.split('/').at(0) ?? name).tonic ?? ''))
+        .filter((c): c is number => c !== undefined),
+    );
+    // Обратный определитель выдаёт минимум 3 симметричных трактовки уменьшённого септаккорда (включая басовую Ebdim7)
+    expect(dimChromas.has(3)).toBe(true); // Eb / D# (басовая нота в High-G)
+    expect(dimChromas.size).toBeGreaterThanOrEqual(3);
+
+    // 1 0 0 3 = G#4, C4, E4, C5 -> симметричный aug (Caug / Eaug / G#aug)
+    const augDetected = detectUkuleleChordsDetailed(
+      Array.of(1, 0, 0, 3) as unknown as readonly [number, number, number, number],
+      highG,
+    );
+    const augAll = Object.values(augDetected)
+      .flat()
+      .filter((item): item is string => typeof item === 'string');
+    const augChromas = new Set(
+      augAll
+        .map((name) => Note.chroma(Chord.get(name.split('/').at(0) ?? name).tonic ?? ''))
+        .filter((c): c is number => c !== undefined),
+    );
+    expect(augChromas.has(0)).toBe(true); // C
+    expect(augChromas.has(4)).toBe(true); // E
+    expect(augChromas.has(8)).toBe(true); // G# / Ab
+  });
+
+  test('Слэш-аккорды с басом-септимой и басом-ноной (C/Bb, Dm/C, F/G): сохраняют и бас, и характерную терцию/квинту основного аккорда', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const nonTriadBassCases = Array.of(
+      { symbol: 'C/Bb', bassChroma: 10, thirdChroma: 4 },
+      { symbol: 'Dm/C', bassChroma: 0, thirdChroma: 5 },
+      { symbol: 'F/G', bassChroma: 7, thirdChroma: 9 },
+    );
+
+    for (const item of nonTriadBassCases) {
+      const voicings = generateChordVoicings(item.symbol, highG, 12, { omissionMode: 'standard' });
+      expect(voicings.length, `Нет аппликатур для ${item.symbol}`).toBeGreaterThan(0);
+
+      for (const v of voicings) {
+        const chromas = new Set(
+          v.frets.map((fret, idx) => {
+            const openNote = highG[idx] ?? 'C4';
+            return Note.chroma(Note.fromMidi((Note.midi(openNote) ?? 60) + fret)) ?? -1;
+          }),
+        );
+        expect(chromas.has(item.bassChroma)).toBe(true);
+        expect(chromas.has(item.thirdChroma)).toBe(true);
+      }
+    }
+  });
+
+  test('Пользовательские (кастомные) строи: квинтовый (C3-G3-D4-A4), пониженный на полтона, открытый G и басовый', () => {
+    const customTunings = Array.of(
+      {
+        name: 'Квинтовый (тенор-банджо / мандочелло)',
+        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [string, string, string, string],
+      },
+      {
+        name: 'Пониженный на полтона (Eb tuning)',
+        strings: Array.of('F#4', 'B3', 'D#4', 'G#4') as unknown as readonly [string, string, string, string],
+      },
+      {
+        name: 'Открытый G (G-B-D-G)',
+        strings: Array.of('G4', 'B3', 'D4', 'G4') as unknown as readonly [string, string, string, string],
+      },
+      {
+        name: 'Бас-укулеле (E1-A1-D2-G2)',
+        strings: Array.of('E1', 'A1', 'D2', 'G2') as unknown as readonly [string, string, string, string],
+      },
+    );
+
+    const testChords = Array.of('C', 'Am', 'G7', 'Fmaj7', 'Dm7', 'C#o7M7');
+
+    for (const custom of customTunings) {
+      for (const sym of testChords) {
+        const voicings = generateChordVoicings(sym, custom.strings, 12, {
+          omissionMode: 'all',
+          allowMutedStrings: true,
+        });
+        expect(
+          voicings.length,
+          `Кастомный строй "${custom.name}": не найдено ни одной аппликатуры для ${sym}`,
+        ).toBeGreaterThan(0);
+
+        for (const v of voicings) {
+          const badges = inspectVoicingBadges(sym, v.frets, custom.strings);
+          expect(badges.some((b) => b.key === 'no-third')).toBe(false);
+          expect(badges.some((b) => b.key === 'no-seventh')).toBe(false);
+        }
+      }
+    }
+  });
+
+  test('Слэш-аккорды: лучшая аппликатура (#1) действительно ставит указанную басовую ноту в самый нижний голос по MIDI-высоте', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const slashBassChecks = Array.of(
+      { symbol: 'C/E', expectedBassChroma: 4 },
+      { symbol: 'C/G', expectedBassChroma: 7 },
+      { symbol: 'G/B', expectedBassChroma: 11 },
+      { symbol: 'Am/E', expectedBassChroma: 4 },
+    );
+
+    for (const item of slashBassChecks) {
+      const voicings = generateChordVoicings(item.symbol, highG, 12, { omissionMode: 'standard' });
+      const best = voicings.at(0);
+      expect(best, `Нет аппликатур для ${item.symbol}`).toBeDefined();
+      if (!best) continue;
+
+      const soundingMidis = best.frets
+        .map((fret, idx) => (fret >= 0 ? (Note.midi(highG[idx] ?? 'C4') ?? 60) + fret : null))
+        .filter((m): m is number => m !== null);
+
+      const lowestMidi = Math.min(...soundingMidis);
+      const lowestChroma = ((lowestMidi % 12) + 12) % 12;
+      expect(
+        lowestChroma,
+        `${item.symbol}: в лучшей форме [${best.frets.join(' ')}] внизу звучит хрома ${lowestChroma}, а ожидался бас ${item.expectedBassChroma}`,
+      ).toBe(item.expectedBassChroma);
+    }
+  });
+
+  test('Квинтовые строи (CGDA и GDAE): полный аудит всех ~110+ суффиксов аккордов Tonal на соответствие теории музыки', () => {
+    const fifthTunings = Array.of(
+      {
+        id: 'cgda',
+        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [string, string, string, string],
+      },
+      {
+        id: 'gdae',
+        strings: Array.of('G3', 'D4', 'A4', 'E5') as unknown as readonly [string, string, string, string],
+      },
+    );
+
+    const allSuffixes = getAllTonalChordSuffixes();
+
+    for (const tuning of fifthTunings) {
+      let playableCount = 0;
+
+      for (const suf of allSuffixes) {
+        const symbol = suf === 'maj' ? 'C' : `C${suf}`;
+        const voicings = generateChordVoicings(symbol, tuning.strings, 12, {
+          omissionMode: 'all',
+          allowMutedStrings: true,
+        });
+
+        if (voicings.length === 0) continue;
+        playableCount += 1;
+
+        // 1. При наличии формы с основным тоном она обязана быть на 1-м месте
+        const hasRooted = voicings.some(
+          (v) => !inspectVoicingBadges(symbol, v.frets, tuning.strings).some((b) => b.key === 'no-root'),
+        );
+        const first = voicings.at(0);
+        if (hasRooted && first) {
+          expect(
+            inspectVoicingBadges(symbol, first.frets, tuning.strings).some((b) => b.key === 'no-root'),
+            `[${tuning.id}] ${symbol}: rootless-форма [${first.frets.join(' ')}] обогнала тонику на 1-м месте`,
+          ).toBe(false);
+        }
+
+        // 2. Ни одна аппликатура не должна терять характерные ступени
+        const normalized = symbol.replace(/m\((?:maj7|M7)\)/g, 'mMaj7').replace(/\(([^)]+)\)/g, '$1');
+        const parsed = Chord.get(normalized);
+        const hasThird = parsed.intervals.some((iv) => /^3/.test(iv));
+        const hasSeventh = parsed.intervals.some((iv) => /^7/.test(iv));
+        const hasDimSixth = parsed.intervals.includes('6d');
+
+        for (const v of voicings) {
+          const badges = inspectVoicingBadges(symbol, v.frets, tuning.strings);
+          if (hasThird) {
+            expect(
+              badges.some((b) => b.key === 'no-third'),
+              `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял терцию`,
+            ).toBe(false);
+          }
+          if (hasSeventh) {
+            expect(
+              badges.some((b) => b.key === 'no-seventh'),
+              `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял септиму`,
+            ).toBe(false);
+          }
+          if (hasDimSixth) {
+            expect(
+              badges.some((b) => b.key === 'no-sixth'),
+              `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял уменьшённую септиму (6d)`,
+            ).toBe(false);
+          }
+        }
+      }
+
+      // В квинтовом строе с адаптивной растяжкой (4 лада) должно строиться подавляющее большинство суффиксов (> 85%)
+      expect(playableCount).toBeGreaterThan(Math.floor(allSuffixes.length * 0.85));
+    }
+  });
 });
+
