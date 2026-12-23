@@ -12,9 +12,11 @@ export interface VoicingSearchOptions {
 interface ChordToneProfile {
   rootChroma: number;
   fifthChroma: number | undefined;
+  fifthInterval: string | undefined;
   essentialChromas: ReadonlySet<number>;
   allTargetChromas: ReadonlySet<number>;
   intervalByChroma: ReadonlyMap<number, string>;
+  hasDimSeventh: boolean;
 }
 
 const voicingCache = new Map<string, ChordVoicing[]>();
@@ -31,6 +33,9 @@ function buildChordToneProfile(
   const essentialChromas = new Set<number>();
   const intervalByChroma = new Map<number, string>();
   let fifthChroma: number | undefined;
+  let fifthInterval: string | undefined;
+
+  const hasDimSeventh = parsed.intervals.includes('6d') || parsed.intervals.includes('7d');
 
   parsed.notes.forEach((noteName, idx) => {
     const ch = Note.chroma(noteName);
@@ -42,18 +47,22 @@ function buildChordToneProfile(
       intervalByChroma.set(ch, iv);
     }
 
-    if (iv === '5P') {
+    if (iv.startsWith('5')) {
       fifthChroma = ch;
+      fifthInterval = iv;
     }
 
-    // Обязательные тоны: основной тон (1P), терция (3M/3m), альтерированная квинта (5d/5A),
-    // септима (7m/7M), секста (6M/6m), задержания (2M/4P) и именная надстройка аккорда (9/11/13)
-    const isSecondaryExtensionInBigChord =
+    // В 6-звучных аккордах (11/13) могут опускаться только НАТУРАЛЬНЫЕ промежуточные надстройки (9M, 11P),
+    // но альтерированные надстройки (9m/9A/11A/13m), вершина аккорда, терция, септима и dim7 всегда обязательны.
+    const isSecondaryExtensionInSixNoteChord =
       parsed.notes.length >= 6 &&
-      ((iv.startsWith('9') && parsed.intervals.some((x) => /^(?:11|13)/.test(x))) ||
-        (iv.startsWith('11') && parsed.intervals.some((x) => /^13/.test(x))));
+      ((iv === '9M' && parsed.intervals.some((x) => /^(?:11|13)/.test(x))) ||
+        (iv === '11P' && parsed.intervals.some((x) => /^13/.test(x))));
 
-    if (iv !== '5P' && !isSecondaryExtensionInBigChord) {
+    // Квинту можно опускать: 5P всегда при >= 4 звуках, а 5d/5A — когда аккорд 5-звучный (например, dim7(maj7))
+    const isOmissibleFifth = iv === '5P' || (iv.startsWith('5') && parsed.notes.length >= 5);
+
+    if (!isOmissibleFifth && !isSecondaryExtensionInSixNoteChord) {
       essentialChromas.add(ch);
     }
   });
@@ -66,9 +75,11 @@ function buildChordToneProfile(
   return {
     rootChroma,
     fifthChroma,
+    fifthInterval,
     essentialChromas,
     allTargetChromas,
     intervalByChroma,
+    hasDimSeventh,
   };
 }
 
@@ -118,6 +129,7 @@ function buildVoicingMetadata(
   const presentChromas = new Set(stringChromas.filter((c) => c >= 0));
   const openCount = frets.filter((f) => f === 0).length;
   const mutedCount = frets.filter((f) => f < 0).length;
+  const hasRoot = presentChromas.has(profile.rootChroma);
 
   let score = 100;
   score -= minFret * 5;
@@ -127,11 +139,19 @@ function buildVoicingMetadata(
   score -= mutedCount * 28;
   score += presentChromas.size * 7;
 
+  // Аппликатура с основным тоном (1P) всегда приоритетнее rootless-формы в общих списках
+  // (разница 85 баллов перекрывает даже бонус 3 открытых струн + низкую позицию у rootless-форм вроде 0-0-0-2 на D13sus4)
+  if (hasRoot) {
+    score += 45;
+  } else {
+    score -= 40;
+  }
+
   // Штрафуем потерю характерных ступеней (терции, септимы и старших надстроек 9/11/13)
   for (const [ch, iv] of profile.intervalByChroma.entries()) {
-    if (presentChromas.has(ch) || iv === '1P' || iv === '5P') continue;
+    if (presentChromas.has(ch) || iv === '1P' || iv.startsWith('5')) continue;
     if (/^(?:9|11|13)/.test(iv)) score -= 24;
-    else if (/^(?:3|7)/.test(iv)) score -= 20;
+    else if (/^(?:3|7)/.test(iv) || iv === '6d') score -= 22;
     else score -= 12;
   }
 
@@ -188,7 +208,7 @@ export function generateChordVoicings(
   }
 
   const profile = buildChordToneProfile(parsed, bassChroma);
-  const { rootChroma, fifthChroma, essentialChromas, allTargetChromas } = profile;
+  const { rootChroma, fifthChroma, fifthInterval, essentialChromas, allTargetChromas } = profile;
 
   const candidateFretsPerString = tuningStrings.map((openNote) => {
     const validFrets: number[] = allowMutedStrings ? Array.of(-1) : [];
@@ -271,25 +291,20 @@ export function generateChordVoicings(
               allTargetChromas.size >= 4 &&
               isRoot &&
               (omissionMode === 'rootless' || omissionMode === 'all');
+
+            const isOmissibleFifthKind =
+              fifthInterval === '5P' || (fifthInterval !== undefined && allTargetChromas.size >= 5);
             const canOmitFifth =
               isFifth &&
+              isOmissibleFifthKind &&
               (omissionMode === 'omit-fifth' ||
                 omissionMode === 'all' ||
                 allTargetChromas.size >= 4);
+
             const canOmitNonEssential =
               !isEssential && allTargetChromas.size >= 6 && presentChromas.has(rootChroma);
-            const canOmitSecondaryInAllMode =
-              omissionMode === 'all' &&
-              allTargetChromas.size >= 5 &&
-              !isRoot &&
-              presentChromas.size >= 3;
 
-            if (
-              !canOmitRoot &&
-              !canOmitFifth &&
-              !canOmitNonEssential &&
-              !canOmitSecondaryInAllMode
-            ) {
+            if (!canOmitRoot && !canOmitFifth && !canOmitNonEssential) {
               isValidVoicing = false;
               break;
             }

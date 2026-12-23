@@ -3,6 +3,7 @@ import { Download, Heart } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useRef } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { useAppStore } from '../store/use-app-store';
+import { formatCompactChordSymbol } from '../theory/chord-catalog';
 import { describeChordFullName } from '../theory/chord-substitutions';
 import { getChromaAtFret } from '../theory/fretboard-math';
 import type { ChordVoicing, TuningId } from '../types/music';
@@ -43,6 +44,7 @@ export function ChordDiagramSvg({
   const toggleFavoriteChord = useAppStore((s) => s.toggleFavoriteChord);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fullChordTip = describeChordFullName(symbol, locale);
+  const displaySymbol = formatCompactChordSymbol(symbol);
 
   const effectiveTuningId = overrideTuningId ?? currentTuningId;
   const favId = `${symbol}_${effectiveTuningId}_${voicing.frets.join('-')}`;
@@ -225,13 +227,13 @@ export function ChordDiagramSvg({
           ultraCompact
             ? 'text-[11px] mb-0'
             : compact
-              ? symbol.length >= 7
+              ? displaySymbol.length >= 7
                 ? 'text-[11px] -mb-2 pr-6'
                 : 'text-xs sm:text-sm -mb-2'
               : 'text-xs sm:text-sm -mb-3'
         }`}
       >
-        {symbol}
+        {displaySymbol}
       </span>
 
       <svg
@@ -252,7 +254,7 @@ export function ChordDiagramSvg({
           fontSize="11"
           fontWeight="bold"
         >
-          {symbol}
+          {displaySymbol}
         </text>
 
         {voicing.baseFret > 1 &&

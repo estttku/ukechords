@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
+import { formatFullChordSymbol } from '../theory/chord-catalog';
 import { describeChordFullName, describeIntervalLabel } from '../theory/chord-substitutions';
 import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
 import { MiniChordPianoSvg, parseChordWithEnharmonicFallback } from './MiniChordPianoSvg';
@@ -395,7 +396,7 @@ export function ChordIntervalStrip({
       <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
         <div className="flex items-center gap-2.5">
           <span className="px-2.5 py-1 rounded bg-accent-orange text-bg-primary font-bold shrink-0">
-            {chordSymbol}
+            {formatFullChordSymbol(chordSymbol)}
           </span>
           <div className="flex flex-col items-start text-left leading-snug">
             <span className="text-fg-primary font-semibold">

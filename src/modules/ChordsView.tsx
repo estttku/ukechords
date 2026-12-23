@@ -15,6 +15,7 @@ import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import {
   formatChordSuffixDisplay,
+  formatFullChordSymbol,
   getPlayableChordSuffixes,
   PRIMARY_CHORD_TYPES,
 } from '../theory/chord-catalog';
@@ -69,7 +70,7 @@ export function ChordsView(): ReactNode {
     }
     return Array.of(...PRIMARY_CHORD_TYPES, {
       id: type,
-      label: type === 'maj' ? 'Major' : type,
+      label: formatChordSuffixDisplay(type),
     });
   }, [type]);
 
@@ -198,7 +199,7 @@ export function ChordsView(): ReactNode {
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-code text-sm font-bold text-accent-purple">
           {t('chords_title')}
-          {subMode === 'library' && `: ${symbol}`}
+          {subMode === 'library' && `: ${formatFullChordSymbol(symbol)}`}
         </h2>
 
         <div className="inline-flex flex-wrap rounded border border-border-subtle bg-bg-secondary p-0.5 font-code text-xs">
@@ -368,7 +369,7 @@ export function ChordsView(): ReactNode {
                     }}
                     className="px-2 py-0.5 rounded border border-border-subtle bg-bg-primary text-accent-green hover:border-accent-green cursor-pointer"
                   >
-                    {nb.symbol} ({nb.frets.join('')})
+                    {formatFullChordSymbol(nb.symbol)} ({nb.frets.join('')})
                   </button>
                 ))}
               </div>

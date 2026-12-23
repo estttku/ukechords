@@ -142,3 +142,43 @@ export function formatChordSuffixDisplay(rawSuffix: string): string {
     .replace(/^M#5/, 'maj#5')
     .replace(/^M(\d+)/, 'maj$1');
 }
+
+/**
+ * Форматирует полное имя аккорда для заголовков и подсказок (например, C#o7M7 -> C#dim7(maj7)).
+ */
+export function formatFullChordSymbol(symbol: string): string {
+  const [mainPart, bassPart] = symbol.split('/');
+  const match = /^([A-G](?:#|b)?)(.*)$/.exec(mainPart ?? '');
+  if (!match) return symbol;
+
+  const root = match[1] ?? '';
+  const suffix = match[2] ?? '';
+  const formattedSuffix =
+    suffix === 'maj' || suffix === 'M' || suffix === '' ? '' : formatChordSuffixDisplay(suffix);
+  return bassPart ? `${root}${formattedSuffix}/${bassPart}` : `${root}${formattedSuffix}`;
+}
+
+/**
+ * Компактное музыкальное обозначение для узких диаграмм (например, C#o7M7 -> C#°7M7, C#o -> C#°).
+ */
+export function formatCompactChordSymbol(symbol: string): string {
+  const [mainPart, bassPart] = symbol.split('/');
+  const match = /^([A-G](?:#|b)?)(.*)$/.exec(mainPart ?? '');
+  if (!match) return symbol;
+
+  const root = match[1] ?? '';
+  const rawSuffix = match[2] ?? '';
+  const cleanSuffix =
+    rawSuffix === 'maj' || rawSuffix === 'M'
+      ? ''
+      : rawSuffix
+          .replace(/^o(?=$|7|M7)/, '°')
+          .replace(/^m(?:Maj|M)(\d+)(.*)$/, 'm(maj$1)$2')
+          .replace(/^mb6M7$/, 'm(maj7)b6')
+          .replace(/^Mb5$/, '(b5)')
+          .replace(/^m11A$/, 'm11#11')
+          .replace(/^Madd/, 'add')
+          .replace(/^M#5/, 'maj#5')
+          .replace(/^M(\d+)/, 'maj$1');
+  return bassPart ? `${root}${cleanSuffix}/${bassPart}` : `${root}${cleanSuffix}`;
+}
