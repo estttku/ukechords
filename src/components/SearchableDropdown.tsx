@@ -13,6 +13,7 @@ export interface DropdownOptionItem {
   value: string;
   label: string;
   secondaryLabel?: string;
+  searchKeywords?: string;
   tooltip?: string;
 }
 
@@ -45,7 +46,8 @@ export function filterDropdownOptions(
       (opt) =>
         opt.label.includes(raw) ||
         opt.value.includes(raw) ||
-        (opt.secondaryLabel?.includes(raw) ?? false),
+        (opt.secondaryLabel?.includes(raw) ?? false) ||
+        (opt.searchKeywords?.includes(raw) ?? false),
     );
   }
 
@@ -54,7 +56,8 @@ export function filterDropdownOptions(
     (opt) =>
       opt.label.toLowerCase().includes(q) ||
       opt.value.toLowerCase().includes(q) ||
-      (opt.secondaryLabel?.toLowerCase().includes(q) ?? false),
+      (opt.secondaryLabel?.toLowerCase().includes(q) ?? false) ||
+      (opt.searchKeywords?.toLowerCase().includes(q) ?? false),
   );
 }
 
@@ -84,6 +87,7 @@ interface SearchableDropdownProps {
   options: readonly DropdownOptionItem[];
   value: string;
   onChange: (nextValue: string) => void;
+  onQueryChange?: (nextQuery: string) => void;
   placeholder?: string;
   searchPlaceholder?: string;
   searchCaseMode?: DropdownSearchCaseMode;
@@ -102,6 +106,7 @@ export function SearchableDropdown({
   options,
   value,
   onChange,
+  onQueryChange,
   placeholder = '',
   searchPlaceholder = 'Search...',
   searchCaseMode = 'insensitive',
@@ -161,9 +166,14 @@ export function SearchableDropdown({
     });
   };
 
+  const updateQuery = (nextQuery: string): void => {
+    setQuery(nextQuery);
+    onQueryChange?.(nextQuery);
+  };
+
   useLayoutEffect(() => {
     if (!isOpen) {
-      setQuery('');
+      updateQuery('');
       setLockedMenuWidth(null);
       setIsKeyboardNav(false);
       scrollReasonRef.current = 'none';
@@ -314,6 +324,7 @@ export function SearchableDropdown({
     <div
       ref={rootRef}
       data-tip={!isOpen ? triggerTooltip : undefined}
+      data-tip-anchor=""
       onClick={(e) => e.stopPropagation()}
       onKeyDown={handleKeyDown}
       className={`relative inline-flex items-stretch rounded border border-border-subtle bg-bg-primary text-fg-primary focus-within:border-accent-cyan focus-within:ring-1 focus-within:ring-accent-cyan ${resolvedTriggerWidth}`}
@@ -372,14 +383,14 @@ export function SearchableDropdown({
                 ref={searchInputRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => updateQuery(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="w-full bg-transparent text-xs text-fg-primary outline-none"
               />
               {query && (
                 <button
                   type="button"
-                  onClick={() => setQuery('')}
+                  onClick={() => updateQuery('')}
                   className="text-fg-muted hover:text-accent-red cursor-pointer"
                 >
                   <X className="w-3 h-3" />

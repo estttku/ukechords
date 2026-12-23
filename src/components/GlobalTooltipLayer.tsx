@@ -17,28 +17,40 @@ export function GlobalTooltipLayer(): ReactNode {
   });
   const boxRef = useRef<HTMLDivElement | null>(null);
   const activeElementRef = useRef<HTMLElement | null>(null);
+  const observerRef = useRef<MutationObserver | null>(null);
 
   useEffect(() => {
     const findTipTarget = (rawTarget: EventTarget | null): HTMLElement | null => {
       if (!(rawTarget instanceof Element)) return null;
-      return rawTarget.closest<HTMLElement>('[data-tip]');
+      return rawTarget.closest<HTMLElement>('[data-tip], [data-tip-anchor]');
     };
 
     const showForElement = (el: HTMLElement | null): void => {
-      if (!el) {
-        activeElementRef.current = null;
-        setTooltip(null);
-        return;
-      }
-      const text = el.getAttribute('data-tip')?.trim() ?? '';
-      if (!text) {
-        activeElementRef.current = null;
-        setTooltip(null);
-        return;
-      }
+      observerRef.current?.disconnect();
+      observerRef.current = null;
       activeElementRef.current = el;
+
+      if (!el) {
+        setTooltip(null);
+        return;
+      }
+
+      const syncTooltipFromElement = (): void => {
+        if (activeElementRef.current !== el) return;
+        const text = el.getAttribute('data-tip')?.trim() ?? '';
+        if (!text) {
+          setTooltip(null);
+        } else {
+          setTooltip({ text, anchorRect: el.getBoundingClientRect() });
+        }
+      };
+
       setCoords((prev) => ({ ...prev, ready: false }));
-      setTooltip({ text, anchorRect: el.getBoundingClientRect() });
+      syncTooltipFromElement();
+
+      const observer = new MutationObserver(syncTooltipFromElement);
+      observer.observe(el, { attributes: true, attributeFilter: Array.of('data-tip') });
+      observerRef.current = observer;
     };
 
     const onPointerOver = (e: PointerEvent): void => {
@@ -76,6 +88,8 @@ export function GlobalTooltipLayer(): ReactNode {
     window.addEventListener('resize', onScrollOrResize);
 
     return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
       document.removeEventListener('pointerover', onPointerOver, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('scroll', onScrollOrResize, true);

@@ -395,8 +395,9 @@ export function KeysView(): ReactNode {
                   const previewChords = buildCadenceChordsForCurrentKey(cad).join(' ');
                   return {
                     value: cad.id,
-                    label: `${cad.label} → ${previewChords}`,
+                    label: cad.label,
                     secondaryLabel: `→ ${previewChords}`,
+                    searchKeywords: previewChords,
                     tooltip: cad.description,
                   };
                 })}

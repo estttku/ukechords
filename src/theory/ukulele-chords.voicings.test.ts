@@ -7,11 +7,11 @@ import {
   getPlayableChordSuffixes,
   PRIMARY_CHORD_TYPES,
 } from './chord-catalog';
-import { describeChordFullName } from './chord-substitutions';
 import { generateChordVoicings } from './chord-generator';
 import { buildMagicChordInstance, CHORD_MAGIC_PATTERNS } from './chord-magic-data';
 import { findMagicShapesForChord } from './chord-magic-lookup';
 import { detectUkuleleChordsDetailed } from './chord-namer';
+import { describeChordFullName } from './chord-substitutions';
 import { getChromaAtFret, getChromaticRoots } from './fretboard-math';
 import { analyzeChordProgression } from './progression-analyzer';
 import { collectSoundingChromas, getUkuleleTuningCases } from './test-helpers';
@@ -256,7 +256,6 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     }
   });
 
-
   test('Обратный определитель распознаёт классические открытые формы High-G без ложных срабатываний', () => {
     const highG =
       UKULELE_TUNING_CASES.at(0)?.strings ??
@@ -317,7 +316,10 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
 
           // 2. Если существует хотя бы одна аппликатура с основным тоном (1P), она ОБЯЗАНА стоять на 1-м месте (#1)
           const hasAnyRootedVoicing = allVoicings.some(
-            (v) => !inspectVoicingBadges(symbol, v.frets, tuning.strings).some((b) => b.key === 'no-root'),
+            (v) =>
+              !inspectVoicingBadges(symbol, v.frets, tuning.strings).some(
+                (b) => b.key === 'no-root',
+              ),
           );
           const firstVoicing = allVoicings.at(0);
           if (hasAnyRootedVoicing && firstVoicing) {
@@ -693,10 +695,25 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
       (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
 
     const extendedChords = Array.of(
-      'C7', 'Cm7', 'Cmaj7', 'CmMaj7',
-      'C9', 'Cm9', 'Cmaj9', 'C7b9', 'C7#9',
-      'C11', 'Cm11', 'C7#11', 'Cmaj7#11',
-      'C13', 'Cm13', 'Cmaj13', 'C13b9', 'C13#9', 'C13#11',
+      'C7',
+      'Cm7',
+      'Cmaj7',
+      'CmMaj7',
+      'C9',
+      'Cm9',
+      'Cmaj9',
+      'C7b9',
+      'C7#9',
+      'C11',
+      'Cm11',
+      'C7#11',
+      'Cmaj7#11',
+      'C13',
+      'Cm13',
+      'Cmaj13',
+      'C13b9',
+      'C13#9',
+      'C13#11',
     );
 
     for (const sym of extendedChords) {
@@ -803,19 +820,39 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     const customTunings = Array.of(
       {
         name: 'Квинтовый (тенор-банджо / мандочелло)',
-        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [string, string, string, string],
+        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
       {
         name: 'Пониженный на полтона (Eb tuning)',
-        strings: Array.of('F#4', 'B3', 'D#4', 'G#4') as unknown as readonly [string, string, string, string],
+        strings: Array.of('F#4', 'B3', 'D#4', 'G#4') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
       {
         name: 'Открытый G (G-B-D-G)',
-        strings: Array.of('G4', 'B3', 'D4', 'G4') as unknown as readonly [string, string, string, string],
+        strings: Array.of('G4', 'B3', 'D4', 'G4') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
       {
         name: 'Бас-укулеле (E1-A1-D2-G2)',
-        strings: Array.of('E1', 'A1', 'D2', 'G2') as unknown as readonly [string, string, string, string],
+        strings: Array.of('E1', 'A1', 'D2', 'G2') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
     );
 
@@ -876,11 +913,21 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     const fifthTunings = Array.of(
       {
         id: 'cgda',
-        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [string, string, string, string],
+        strings: Array.of('C3', 'G3', 'D4', 'A4') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
       {
         id: 'gdae',
-        strings: Array.of('G3', 'D4', 'A4', 'E5') as unknown as readonly [string, string, string, string],
+        strings: Array.of('G3', 'D4', 'A4', 'E5') as unknown as readonly [
+          string,
+          string,
+          string,
+          string,
+        ],
       },
     );
 
@@ -901,18 +948,23 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
 
         // 1. При наличии формы с основным тоном она обязана быть на 1-м месте
         const hasRooted = voicings.some(
-          (v) => !inspectVoicingBadges(symbol, v.frets, tuning.strings).some((b) => b.key === 'no-root'),
+          (v) =>
+            !inspectVoicingBadges(symbol, v.frets, tuning.strings).some((b) => b.key === 'no-root'),
         );
         const first = voicings.at(0);
         if (hasRooted && first) {
           expect(
-            inspectVoicingBadges(symbol, first.frets, tuning.strings).some((b) => b.key === 'no-root'),
+            inspectVoicingBadges(symbol, first.frets, tuning.strings).some(
+              (b) => b.key === 'no-root',
+            ),
             `[${tuning.id}] ${symbol}: rootless-форма [${first.frets.join(' ')}] обогнала тонику на 1-м месте`,
           ).toBe(false);
         }
 
         // 2. Ни одна аппликатура не должна терять характерные ступени
-        const normalized = symbol.replace(/m\((?:maj7|M7)\)/g, 'mMaj7').replace(/\(([^)]+)\)/g, '$1');
+        const normalized = symbol
+          .replace(/m\((?:maj7|M7)\)/g, 'mMaj7')
+          .replace(/\(([^)]+)\)/g, '$1');
         const parsed = Chord.get(normalized);
         const hasThird = parsed.intervals.some((iv) => /^3/.test(iv));
         const hasSeventh = parsed.intervals.some((iv) => /^7/.test(iv));
@@ -946,4 +998,3 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
     }
   });
 });
-

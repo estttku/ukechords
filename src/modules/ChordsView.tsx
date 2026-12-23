@@ -15,6 +15,7 @@ import { createTranslator } from '../i18n';
 import { useAppStore } from '../store/use-app-store';
 import {
   formatChordSuffixDisplay,
+  formatCompactChordSymbol,
   formatFullChordSymbol,
   getPlayableChordSuffixes,
   PRIMARY_CHORD_TYPES,
@@ -29,6 +30,24 @@ import { getChromaticRoots } from '../theory/fretboard-math';
 import type { ChordVoicing } from '../types/music';
 import { resolveTuningStrings } from '../utils/preset-toml';
 import { theoryWorkerClient } from '../workers/worker-client';
+
+const FLAT_TO_SHARP_ROOT_MAP: Readonly<Record<string, string>> = {
+  Db: 'C#',
+  Eb: 'D#',
+  Gb: 'F#',
+  Ab: 'G#',
+  Bb: 'A#',
+};
+
+function extractSearchRootId(rawQuery: string): string | null {
+  const match = /^([A-Ga-g])([#b]?)/.exec(rawQuery.trim());
+  if (!match) return null;
+  const letter = (match[1] ?? '').toUpperCase();
+  const accidental = match[2] ?? '';
+  const candidate = `${letter}${accidental}`;
+  const normalized = FLAT_TO_SHARP_ROOT_MAP[candidate] ?? candidate;
+  return getChromaticRoots().some((r) => r.id === normalized) ? normalized : null;
+}
 
 /**
  * Отображает справочник аккордов, таблицу, баррэ и подвижные формы.
@@ -60,6 +79,7 @@ export function ChordsView(): ReactNode {
     list: ChordVoicing[];
   }>({ signature: '', list: [] });
   const [selectedVoicingIdx, setSelectedVoicingIdx] = useState<number>(0);
+  const [dropdownSearchQuery, setDropdownSearchQuery] = useState<string>('');
 
   const symbol = type === 'maj' ? root : `${root}${type}`;
   const currentSearchSignature = `${symbol}|${activeStrings.join('-')}|${omissionMode}|${allowMutedStrings ? 1 : 0}`;
@@ -74,14 +94,21 @@ export function ChordsView(): ReactNode {
     });
   }, [type]);
 
+  const searchedRootId = useMemo(
+    () => extractSearchRootId(dropdownSearchQuery),
+    [dropdownSearchQuery],
+  );
+  const effectiveSearchRoot = searchedRootId ?? root;
+  const isCrossRootSearch = searchedRootId !== null && searchedRootId !== root;
+
   // Показываем все типы аккордов, играбельные на укулеле (включая сокращённые укулеле-формы)
   const playableSuffixes = useMemo(
     () =>
-      getPlayableChordSuffixes(root, activeStrings, {
+      getPlayableChordSuffixes(effectiveSearchRoot, activeStrings, {
         omissionMode: 'all',
         allowMutedStrings,
       }),
-    [root, activeStrings, allowMutedStrings],
+    [effectiveSearchRoot, activeStrings, allowMutedStrings],
   );
 
   const hasOmitFifthVoicings = useMemo(
@@ -148,24 +175,37 @@ export function ChordsView(): ReactNode {
   const activeStripVoicing = voicings.at(safeSelectedIdx) ?? voicings.at(0) ?? null;
 
   const dropdownSuffixOptions = useMemo<DropdownOptionItem[]>(() => {
-    const rawList = playableSuffixes.includes(type)
-      ? playableSuffixes
-      : Array.of(type, ...playableSuffixes);
+    const baseCrossList = playableSuffixes.includes('maj')
+      ? Array.of('maj', ...playableSuffixes.filter((s) => s !== 'maj'))
+      : playableSuffixes;
+    const rawList = isCrossRootSearch
+      ? baseCrossList
+      : playableSuffixes.includes(type)
+        ? playableSuffixes
+        : Array.of(type, ...playableSuffixes);
     const seenLabels = new Set<string>();
     const options: DropdownOptionItem[] = [];
     for (const suf of rawList) {
       const label = formatChordSuffixDisplay(suf);
-      if (seenLabels.has(label) && suf !== type) continue;
+      if (seenLabels.has(label) && (isCrossRootSearch || suf !== type)) continue;
       seenLabels.add(label);
-      const itemSym = suf === 'maj' ? root : `${root}${suf}`;
+      const itemSym = suf === 'maj' ? effectiveSearchRoot : `${effectiveSearchRoot}${suf}`;
+      const fullWithRoot = formatFullChordSymbol(itemSym);
+      const compactWithRoot = formatCompactChordSymbol(itemSym);
+      const compactSuffix = compactWithRoot.replace(/^[A-G](?:#|b)?/, '');
+
       options.push({
-        value: suf,
-        label,
+        value: isCrossRootSearch ? `${effectiveSearchRoot}::${suf}` : suf,
+        label: isCrossRootSearch ? fullWithRoot : label,
+        secondaryLabel: suf !== label ? suf : undefined,
+        searchKeywords: Array.of(suf, itemSym, fullWithRoot, compactWithRoot, compactSuffix).join(
+          ' ',
+        ),
         tooltip: describeChordFullName(itemSym, locale),
       });
     }
     return options;
-  }, [playableSuffixes, type, root, locale]);
+  }, [playableSuffixes, type, effectiveSearchRoot, isCrossRootSearch, locale]);
 
   const oneFingerNeighbors = useMemo(() => {
     const first = voicings.at(0);
@@ -173,9 +213,13 @@ export function ChordsView(): ReactNode {
     return findOneFingerNeighbors(first.frets, activeStrings, symbol);
   }, [voicings, activeStrings, symbol]);
 
-  const handleSelectChordTypeFromDropdown = (nextType: string): void => {
-    setSelectedChord(root, nextType);
-    const nextSym = nextType === 'maj' ? root : `${root}${nextType}`;
+  const handleSelectChordTypeFromDropdown = (nextSelection: string): void => {
+    const parts = nextSelection.split('::');
+    const targetRoot = parts.length === 2 && parts[0] ? parts[0] : root;
+    const nextType = parts.length === 2 && parts[1] ? parts[1] : nextSelection;
+
+    setSelectedChord(targetRoot, nextType);
+    const nextSym = nextType === 'maj' ? targetRoot : `${targetRoot}${nextType}`;
     const hasInCurrentMode =
       generateChordVoicings(nextSym, activeStrings, 12, {
         omissionMode,
@@ -295,6 +339,7 @@ export function ChordsView(): ReactNode {
               <SearchableDropdown
                 options={dropdownSuffixOptions}
                 value={type}
+                onQueryChange={setDropdownSearchQuery}
                 onChange={handleSelectChordTypeFromDropdown}
                 searchPlaceholder={t('dropdown_search_placeholder')}
                 searchCaseMode="strict-single-letter"
