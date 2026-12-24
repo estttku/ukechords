@@ -4,7 +4,7 @@ import { useAppStore } from './use-app-store';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}store] Состояние Zustand, валидация границ и хеш-навигация #ukulele-`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}store: Состояние Zustand, валидация границ и хеш-навигация #ukulele-`, () => {
   test('Ограничивает допустимые диапазоны числовых настроек (BPM, масштаб шрифта, скорость автоскролла)', () => {
     const store = useAppStore.getState();
 

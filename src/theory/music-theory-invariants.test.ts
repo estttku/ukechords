@@ -26,7 +26,7 @@ const LOW_G = Array.of('G3', 'C4', 'E4', 'A4') as unknown as readonly [
   string,
 ];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}theory-invariants] Глубокие инварианты музыкальной теории`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}theory-invariants: Глубокие инварианты музыкальной теории`, () => {
   test('1. Регистр римских ступеней (заглавные = мажор, строчные = минор/уменьш.) точен во всех 24 тональностях', () => {
     const majorKeys = Array.of('C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db');
     for (const tonic of majorKeys) {

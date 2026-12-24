@@ -8,9 +8,9 @@ import {
 } from './chord-substitutions';
 import { getUkuleleTuningCases } from './test-helpers';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}substitutions] Гармонические замены, напряжение и соседние аппликатуры`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}substitutions: Гармонические замены, напряжение и соседние аппликатуры`, () => {
   test('getHarmonicSubstitutions предлагает музыкально грамотные замены для мажора, минора и доминанты', () => {
     expect(getHarmonicSubstitutions('C')).toEqual(Array.of('Cmaj7', 'Cadd9', 'C6'));
     expect(getHarmonicSubstitutions('Am')).toEqual(Array.of('Am7', 'Am9', 'Am6'));
@@ -61,6 +61,22 @@ describe(`[${INSTRUMENT_HASH_PREFIX}substitutions] Гармонические з
           }
         }
         expect(changedStrings).toBe(1);
+      }
+    }
+
+    // Проверка приоритета ходовых аккордов над редкими теоретическими (D#m7b5 [2, 3, 2, 4] в High-G)
+    const highG = getUkuleleTuningCases().at(0)?.strings;
+    if (highG) {
+      const dSharpHalfDimFrets = Array.of(2, 3, 2, 4) as unknown as readonly [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const neighbors = findOneFingerNeighbors(dSharpHalfDimFrets, highG, 'D#m7b5');
+      const quartalIdx = neighbors.findIndex((n) => n.symbol.endsWith('quartal'));
+      if (quartalIdx !== -1) {
+        expect(quartalIdx).toBe(neighbors.length - 1);
       }
     }
   });

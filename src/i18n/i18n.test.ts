@@ -9,7 +9,7 @@ import { ruDictionary, type TranslationKey } from './ru';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}i18n] Словари локализации RU/EN и справочные описания`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}i18n: Словари локализации RU/EN и справочные описания`, () => {
   test('Русский и английский словари имеют идентичный набор ключей без пустых значений', () => {
     const ruKeys = Object.keys(ruDictionary).sort();
     const enKeys = Object.keys(enDictionary).sort();

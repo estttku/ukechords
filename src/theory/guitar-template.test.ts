@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { INSTRUMENT_REGISTRY, parseInstrumentAndTabFromHash } from '../types/instrument';
 import { collectSoundingChromas } from './test-helpers';
 
-describe('[guitar-template] Шаблон подключения новых инструментов (guitar, balalaika, cigarbox)', () => {
+describe('guitar-template: Шаблон подключения новых инструментов (guitar, balalaika, cigarbox)', () => {
   test('Реестр INSTRUMENT_REGISTRY содержит корректную конфигурацию струн, растяжки и префиксов хеша', () => {
     const uke = INSTRUMENT_REGISTRY.ukulele;
     expect(uke.hashPrefix).toBe('ukulele-');

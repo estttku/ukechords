@@ -101,10 +101,23 @@ export const UKULELE_CHART_CHORDS: readonly string[] = Array.of(
 /**
  * Возвращает полный отсортированный список суффиксов аккордов из Tonal (quartal, m9, 7b9 и т.д.).
  */
-export function getAllTonalChordSuffixes(): readonly string[] {
-  const unique = new Set<string>(Array.of('maj'));
+/**
+ * Канонизирует суффикс, возвращённый Chord.detect, к формату каталога getAllTonalChordSuffixes.
+ */
+export function canonicalizeDetectedSuffix(rawSuffix: string): string {
+  if (!rawSuffix || rawSuffix === 'M') return 'maj';
   for (const entry of ChordType.all()) {
-    const alias = entry.aliases.at(0);
+    if (entry.aliases.includes(rawSuffix) || entry.name === rawSuffix) {
+      return entry.aliases.find((a) => a.trim().length > 0) ?? entry.name ?? rawSuffix;
+    }
+  }
+  return rawSuffix;
+}
+
+export function getAllTonalChordSuffixes(): readonly string[] {
+  const unique = new Set<string>(Array.of('maj', 'quartal'));
+  for (const entry of ChordType.all()) {
+    const alias = entry.aliases.find((a) => a.trim().length > 0) ?? entry.name;
     if (alias && alias.trim().length > 0) {
       unique.add(alias.trim());
     }

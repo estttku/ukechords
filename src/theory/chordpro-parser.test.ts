@@ -10,7 +10,7 @@ import {
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}chordpro] Парсер ChordPro, конвертер текста и транспонирование`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}chordpro: Парсер ChordPro, конвертер текста и транспонирование`, () => {
   test('Транспонирование одиночных аккордов вверх/вниз и возврат в исходную тонику через 12 полутонов', () => {
     expect(transposeSingleChord('C', 2)).toBe('D');
     expect(transposeSingleChord('Am7', 3)).toBe('Cm7');

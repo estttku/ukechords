@@ -7,7 +7,7 @@ import { theoryWorkerClient } from './worker-client';
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const HIGH_G = getStandardTunings()['high-g'];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}worker] Клиент фонового потока theoryWorkerClient`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}worker: Клиент фонового потока theoryWorkerClient`, () => {
   test('analyzeProgressionAsync возвращает результат, идентичный синхронному analyzeChordProgression', async () => {
     const chain = 'Am F C G';
     const syncRes = analyzeChordProgression(chain, HIGH_G);

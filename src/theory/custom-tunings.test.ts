@@ -16,10 +16,10 @@ import { findBarrePositionsForChord } from './barre-lookup';
 import { collectAllTagsFromSheets } from './chordpro-tags';
 import { inspectVoicingBadges } from './voicing-badges';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 const HIGH_G = getStandardTunings()['high-g'];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}custom-tunings-and-badges] Строи, баррэ, бейджи и сортировка тегов`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}custom-tunings-and-badges: Строи, баррэ, бейджи и сортировка тегов`, () => {
   test('1. Баррэ-поиск находит позиции для G#/Ab и A с минором и септаккордом (m / 7 / m7)', () => {
     const cases = Array.of(
       { root: 'G#', quality: 'm' as const },

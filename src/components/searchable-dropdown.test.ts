@@ -32,7 +32,7 @@ const CADENCE_OPTIONS: readonly DropdownOptionItem[] = Array.of(
   },
 );
 
-describe(`[${INSTRUMENT_HASH_PREFIX}dropdown] Поиск и навигация выпадающего списка SearchableDropdown`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}dropdown: Поиск и навигация выпадающего списка SearchableDropdown`, () => {
   test('В режиме strict-single-letter одиночная буква "m" находит только минорные аккорды и исключает "Major" и "M7"', () => {
     const minorMatches = filterDropdownOptions(CHORD_TYPE_OPTIONS, 'm', 'strict-single-letter');
     const values = minorMatches.map((o) => o.value);

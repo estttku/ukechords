@@ -1,4 +1,5 @@
 import { Chord, Note, Progression } from '@tonaljs/tonal';
+import { canonicalizeDetectedSuffix } from './chord-catalog';
 import { describeRareChordSuffix } from './chord-descriptions';
 import { generateChordVoicings } from './chord-generator';
 import { getNoteAtFret, getNoteMidiCached } from './fretboard-math';
@@ -30,8 +31,34 @@ export function getHarmonicSubstitutions(chordSymbol: string): string[] {
   return results.filter((s) => s !== base).slice(0, 3);
 }
 
+const COMMON_NEIGHBOR_SUFFIXES = Array.of(
+  '',
+  'm',
+  '7',
+  'm7',
+  'maj7',
+  '6',
+  'm6',
+  'sus2',
+  'sus4',
+  'add9',
+  '9',
+  'm9',
+  'dim',
+  'dim7',
+  'aug',
+  'm7b5',
+);
+
+function getNeighborSuffixPriority(symbol: string): number {
+  const suffix = symbol.replace(/^[A-G][#b]?/, '');
+  const idx = COMMON_NEIGHBOR_SUFFIXES.indexOf(suffix);
+  return idx >= 0 ? idx : COMMON_NEIGHBOR_SUFFIXES.length + 1;
+}
+
 /**
- * Находит соседние аккорды, которые получаются сдвигом одного пальца на ±1 лад.
+ * Находит соседние аккорды, которые получаются сдвигом одного пальца на ±1 лад,
+ * ставя ходовые аккорды на первые позиции, а редкие теоретические — в конец.
  */
 export function findOneFingerNeighbors(
   frets: readonly [number, number, number, number],
@@ -69,13 +96,21 @@ export function findOneFingerNeighbors(
         if (!uniquePcs.includes(item.pc)) uniquePcs.push(item.pc);
       }
 
-      // Берём только реально играбельный в текущем строе аккорд (отсеиваем EmMaj7no5 и т.п.)
-      const detected = Chord.detect(uniquePcs).find(
-        (name) =>
-          !name.includes('/') &&
-          !name.includes('no') &&
-          generateChordVoicings(name, tuningStrings, 12).length > 0,
-      );
+      // Берём только реально играбельный в текущем строе аккорд (отсеиваем EmMaj7no5 и т.п.),
+      // канонизируем суффикс под каталог и ставим ходовые суффиксы впереди редких теоретических
+      const playableMatches = Chord.detect(uniquePcs)
+        .filter((name) => !name.includes('/') && !name.includes('no'))
+        .map((name) => {
+          const m = name.match(/^([A-G][#b]?)(.*)$/);
+          if (!m) return name;
+          const r = m[1] ?? '';
+          const canonSuf = canonicalizeDetectedSuffix(m[2] ?? '');
+          return canonSuf === 'maj' ? r : `${r}${canonSuf}`;
+        })
+        .filter((name) => generateChordVoicings(name, tuningStrings, 12).length > 0)
+        .sort((a, b) => getNeighborSuffixPriority(a) - getNeighborSuffixPriority(b));
+
+      const detected = playableMatches.at(0);
       if (detected && !seenSymbols.has(detected)) {
         seenSymbols.add(detected);
         found.push({
@@ -86,6 +121,7 @@ export function findOneFingerNeighbors(
     }
   }
 
+  found.sort((a, b) => getNeighborSuffixPriority(a.symbol) - getNeighborSuffixPriority(b.symbol));
   return found.slice(0, 4);
 }
 

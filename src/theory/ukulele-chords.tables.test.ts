@@ -11,7 +11,7 @@ import {
 } from './chord-table-presets';
 import { getChromaAtFret } from './fretboard-math';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 const HIGH_G = getStandardTunings()['high-g'];
 
 /**
@@ -44,7 +44,7 @@ function assertFretsMatchChordTheory(
   }
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}tables] Таблицы аккордов, порядок и эталонные пресеты`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}tables: Таблицы аккордов, порядок и эталонные пресеты`, () => {
   test('Пресет «Базовый минимум» (12 аккордов): точное совпадение нот и метаданных пальцев', () => {
     expect(BASIC_MINIMUM_CHART_CHORDS.length).toBe(12);
     const seen = new Set<string>();

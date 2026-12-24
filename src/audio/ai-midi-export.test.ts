@@ -43,7 +43,7 @@ function bytesToAscii(bytes: Uint8Array, start: number, length: number): string 
   return out;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}midi] Генерация Standard MIDI File и автотранспонирование`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}midi: Генерация Standard MIDI File и автотранспонирование`, () => {
   test('buildMidiBlobFromNotes формирует валидный SMF Format 0 с заголовком MThd и дорожкой MTrk', () => {
     const notes: DetectedMidiNote[] = Array.of(
       { startTimeSec: 0, durationSec: 0.5, pitchMidi: 60, amplitude: 0.8 },

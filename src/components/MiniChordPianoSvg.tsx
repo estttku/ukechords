@@ -1,4 +1,4 @@
-import { Chord, Interval, Note } from '@tonaljs/tonal';
+import { Chord, ChordType, Interval, Note } from '@tonaljs/tonal';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
 import { getNoteMidiCached, midiToFrequency } from '../theory/fretboard-math';
@@ -143,17 +143,15 @@ export function parseChordWithEnharmonicFallback(rawSymbol: string): {
 
   const origRoot = rootMatch[1] ?? '';
   const suffix = rootMatch[2] ?? '';
-  const enharmonicRoot = Note.enharmonic(origRoot);
-  if (!enharmonicRoot || enharmonicRoot === origRoot) {
+  const chordType = !suffix
+    ? ChordType.get('major')
+    : (ChordType.all().find((ct) => ct.aliases.includes(suffix) || ct.name === suffix) ??
+      ChordType.get(suffix));
+  if (!origRoot || chordType.empty || chordType.intervals.length === 0) {
     return { tonic: '', notes: [], intervals: [], empty: true };
   }
 
-  const fallback = Chord.get(`${enharmonicRoot}${suffix}`);
-  if (fallback.empty || !fallback.tonic) {
-    return { tonic: '', notes: [], intervals: [], empty: true };
-  }
-
-  const shiftedNotes = fallback.intervals.map((iv) => {
+  const shiftedNotes = chordType.intervals.map((iv) => {
     const transposed = Note.transpose(`${origRoot}4`, iv);
     return (
       Note.pitchClass(transposed) ||
@@ -164,7 +162,7 @@ export function parseChordWithEnharmonicFallback(rawSymbol: string): {
   return {
     tonic: origRoot,
     notes: shiftedNotes,
-    intervals: fallback.intervals,
+    intervals: chordType.intervals,
     empty: false,
   };
 }

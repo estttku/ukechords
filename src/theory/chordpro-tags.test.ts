@@ -10,7 +10,7 @@ import {
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}chordpro-tags] Управление тегами и метаданными ChordPro`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}chordpro-tags: Управление тегами и метаданными ChordPro`, () => {
   test('Извлекает {title}, {key} и множественные {tag} без дубликатов по регистру', () => {
     const doc = [
       '{title: Island Breeze}',

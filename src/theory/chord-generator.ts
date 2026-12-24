@@ -1,4 +1,4 @@
-import { Chord, Note } from '@tonaljs/tonal';
+import { Chord, ChordType, Note } from '@tonaljs/tonal';
 import type { ChordVoicing } from '../types/music';
 import { getChromaAtFret } from './fretboard-math';
 
@@ -54,11 +54,19 @@ function buildChordToneProfile(
     }
 
     // В 6- и 7-звучных аккордах (11/13, 13#11) могут опускаться только НАТУРАЛЬНЫЕ промежуточные надстройки (9M, 11P),
-    // но альтерированные надстройки (9m/9A/11A/13m), вершина аккорда, терция, септима и dim7 всегда обязательны.
+    // если 9-я ступень не заявлена явно в названии аккорда (например, в maj9#11 / 9#11 нона 9M обязательна!).
+    const hasExplicitNinthInSymbol = /(?:maj9|m9|mMaj9|mM9|add9|69|6\/9|(?<![b#1])9)/.test(
+      parsed.symbol,
+    );
+    const hasExplicitEleventhInSymbol = /(?:maj11|m11|mMaj11|mM11|add11|11)/.test(parsed.symbol);
     const isSecondaryExtensionInSixNoteChord =
       parsed.notes.length >= 6 &&
-      ((iv === '9M' && parsed.intervals.some((x) => /^(?:11|13)/.test(x))) ||
-        (iv === '11P' && parsed.intervals.some((x) => /^13/.test(x))));
+      ((iv === '9M' &&
+        !hasExplicitNinthInSymbol &&
+        parsed.intervals.some((x) => /^(?:11|13)/.test(x))) ||
+        (iv === '11P' &&
+          !hasExplicitEleventhInSymbol &&
+          parsed.intervals.some((x) => /^13/.test(x))));
 
     // Квинту можно опускать: 5P всегда при >= 4 звуках, а 5d/5A — когда аккорд 5-звучный (например, dim7(maj7))
     const isOmissibleFifth = iv === '5P' || (iv.startsWith('5') && parsed.notes.length >= 5);
@@ -225,7 +233,33 @@ export function generateChordVoicings(
     return [];
   }
 
-  const parsed = Chord.get(baseSymbol);
+  let parsed = Chord.get(baseSymbol);
+  if (parsed.empty || parsed.notes.length === 0) {
+    const rootMatch = baseSymbol.match(/^([A-G][#b]?)(.*)$/);
+    const origRoot = rootMatch?.at(1) ?? '';
+    const suffix = rootMatch?.at(2) ?? '';
+    const chordType = !suffix
+      ? ChordType.get('major')
+      : (ChordType.all().find((ct) => ct.aliases.includes(suffix) || ct.name === suffix) ??
+        ChordType.get(suffix));
+    if (origRoot && !chordType.empty && chordType.intervals.length > 0) {
+      const shiftedNotes = chordType.intervals.map((iv) => {
+        const transposed = Note.transpose(`${origRoot}4`, iv);
+        return (
+          Note.pitchClass(transposed) ||
+          Note.pitchClass(Note.fromMidiSharps(Note.midi(transposed) ?? 60))
+        );
+      });
+      parsed = {
+        ...parsed,
+        empty: false,
+        tonic: origRoot,
+        intervals: chordType.intervals,
+        notes: shiftedNotes,
+      };
+    }
+  }
+
   if (parsed.empty || parsed.notes.length === 0) {
     return [];
   }

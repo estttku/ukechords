@@ -64,7 +64,7 @@ function extractSvgCircles(
   return results;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}svg] Рендеринг SVG-диаграмм и зеркалирование для левши (leftHanded)`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}svg: Рендеринг SVG-диаграмм и зеркалирование для левши (leftHanded)`, () => {
   test('Подписи 4 струн (G C E A) зеркалируются в (A E C G) при включении leftHanded', () => {
     const cVoicing = buildVoicingFromFrets(
       Array.of(0, 0, 0, 3) as unknown as readonly [number, number, number, number],

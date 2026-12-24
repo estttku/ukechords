@@ -9,7 +9,7 @@ import {
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}chordpro-zip] Импорт и экспорт песенников в ZIP`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}chordpro-zip: Импорт и экспорт песенников в ZIP`, () => {
   test('Экспорт ZIP раскладывает песни в папки по порядку тегов и воссоздаёт исходную структуру после импорта', () => {
     const initialSheets = Array.of(
       {

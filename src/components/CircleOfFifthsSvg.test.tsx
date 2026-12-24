@@ -46,7 +46,7 @@ function extractCircleNodes(markup: string): SvgCircleNode[] {
   return nodes;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}circle] Кварто-квинтовый круг CircleOfFifthsSvg: тоника, параллель и прогрессия`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}circle: Кварто-квинтовый круг CircleOfFifthsSvg: тоника, параллель и прогрессия`, () => {
   test('Отрисовывает все 12 мажорных и 12 минорных узлов кварто-квинтового круга', () => {
     const markup = renderToStaticMarkup(
       <CircleOfFifthsSvg selectedTonic="C" selectedMode="major" />,

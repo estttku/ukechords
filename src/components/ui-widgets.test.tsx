@@ -9,7 +9,7 @@ import { PianoKeyboardSvg } from './PianoKeyboardSvg';
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const HIGH_G = getStandardTunings()['high-g'];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}widgets] Интерактивные UI-виджеты: клавиатура, метроном и шкала ступеней`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}widgets: Интерактивные UI-виджеты: клавиатура, метроном и шкала ступеней`, () => {
   test('PianoKeyboardSvg отрисовывает 1, 2 и 3 октавы, режим whiteOnly и маркер живой частоты микрофона', () => {
     // 1 октава (7 белых клавиш: C4..B4)
     const oneOct = renderToStaticMarkup(

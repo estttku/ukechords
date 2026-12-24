@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Chord, Note } from '@tonaljs/tonal';
+import { Chord, ChordType, Note } from '@tonaljs/tonal';
 import {
   formatCompactChordSymbol,
   formatFullChordSymbol,
@@ -11,13 +11,13 @@ import { generateChordVoicings } from './chord-generator';
 import { buildMagicChordInstance, CHORD_MAGIC_PATTERNS } from './chord-magic-data';
 import { findMagicShapesForChord } from './chord-magic-lookup';
 import { detectUkuleleChordsDetailed } from './chord-namer';
-import { describeChordFullName } from './chord-substitutions';
+import { describeChordFullName, findOneFingerNeighbors } from './chord-substitutions';
 import { getChromaAtFret, getChromaticRoots } from './fretboard-math';
 import { analyzeChordProgression } from './progression-analyzer';
 import { collectSoundingChromas, getUkuleleTuningCases } from './test-helpers';
 import { inspectVoicingBadges } from './voicing-badges';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 const UKULELE_TUNING_CASES = getUkuleleTuningCases();
 
 /**
@@ -38,7 +38,7 @@ function assertDistinctVoicingDensity(
   ).toBeGreaterThanOrEqual(expectedMinDistinct);
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор аппликатур укулеле: теория и эргономика`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}voicings: Генератор аппликатур укулеле — теория и эргономика`, () => {
   for (const tuning of UKULELE_TUNING_CASES) {
     test(`Строй "${tuning.id}": все базовые типы аккордов (12 тоник × 15 типов) валидны и отсортированы`, () => {
       for (const rootObj of getChromaticRoots()) {
@@ -410,22 +410,29 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
                 `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял альтерированную квинту (b5/#5)`,
               ).toBe(false);
             }
-            // В нонаккордах (без 11/13) и при альтерации b9/#9 9-я ступень обязательна
-            if (hasNinth && (hasAlteredNinth || (!hasEleventh && !hasThirteenth))) {
+            // Любая ступень, явно названная в имени аккорда (9, 11, 13), НИКОГДА не имеет права выбрасываться
+            const hasExplicitNinthName = /(?:maj9|m9|mMaj9|mM9|add9|69|6\/9|(?<![b#1])9)/.test(
+              symbol,
+            );
+            const hasExplicitEleventhName = /(?:maj11|m11|mMaj11|mM11|add11|11)/.test(symbol);
+            const hasExplicitThirteenthName = /(?:maj13|m13|mMaj13|mM13|add13|13)/.test(symbol);
+
+            if (
+              hasNinth &&
+              (hasExplicitNinthName || hasAlteredNinth || (!hasEleventh && !hasThirteenth))
+            ) {
               expect(
                 badges.some((b) => b.key === 'no-ninth'),
                 `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял характерную 9-ю ступень`,
               ).toBe(false);
             }
-            // В ундецимаккордах (без 13) и при альтерации #11 11-я ступень обязательна
-            if (hasEleventh && (hasAlteredEleventh || !hasThirteenth)) {
+            if (hasEleventh && (hasExplicitEleventhName || hasAlteredEleventh || !hasThirteenth)) {
               expect(
                 badges.some((b) => b.key === 'no-eleventh'),
                 `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял характерную 11-ю ступень`,
               ).toBe(false);
             }
-            // В терцдецимаккордах 13-я ступень (13 / b13) обязательна всегда
-            if (hasThirteenth) {
+            if (hasThirteenth || hasExplicitThirteenthName) {
               expect(
                 badges.some((b) => b.key === 'no-thirteenth'),
                 `[${tuning.id}] ${symbol} [${v.frets.join(' ')}] потерял 13-ю ступень`,
@@ -814,6 +821,85 @@ describe(`[${INSTRUMENT_HASH_PREFIX}voicings] Генератор апплика�
         expect(chromas.has(item.thirdChroma)).toBe(true);
       }
     }
+  });
+
+  test('Энгармонические диезные аккорды (D#quartal, G#quartal, A#quartal) присутствуют в каталоге и строят аппликатуры', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    for (const sharpRoot of Array.of('C#', 'D#', 'F#', 'G#', 'A#')) {
+      const playable = getPlayableChordSuffixes(sharpRoot, highG, {
+        omissionMode: 'all',
+        allowMutedStrings: true,
+      });
+      expect(
+        playable.includes('quartal'),
+        `Суффикс 'quartal' отсутствует в getPlayableChordSuffixes для тоники ${sharpRoot}`,
+      ).toBe(true);
+
+      const voicings = generateChordVoicings(`${sharpRoot}quartal`, highG, 12, {
+        omissionMode: 'standard',
+        allowMutedStrings: true,
+      });
+      expect(
+        voicings.length,
+        `Нет аппликатур для ${sharpRoot}quartal в режиме standard`,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('Исчерпывающий поиск несоответствий: все аккорды из "В 1 сдвиг пальца" и ChordType.all() присутствуют в списке каталога', () => {
+    const highG =
+      UKULELE_TUNING_CASES.at(0)?.strings ??
+      (Array.of('G4', 'C4', 'E4', 'A4') as unknown as readonly [string, string, string, string]);
+
+    const allCatalogSuffixes = new Set(getAllTonalChordSuffixes());
+    const missingInCatalog: string[] = [];
+
+    for (const entry of ChordType.all()) {
+      const primaryAlias = entry.aliases.find((a) => a.trim().length > 0) ?? entry.name;
+      if (primaryAlias && !allCatalogSuffixes.has(primaryAlias.trim())) {
+        missingInCatalog.push(`${entry.name} (aliases: ${entry.aliases.join(', ')})`);
+      }
+    }
+    expect(
+      missingInCatalog,
+      `Найдены типы аккордов Tonal, отсутствующие в getAllTonalChordSuffixes: ${missingInCatalog.join('; ')}`,
+    ).toEqual([]);
+
+    const brokenNeighbors: string[] = [];
+
+    for (const rootObj of getChromaticRoots()) {
+      for (const ct of PRIMARY_CHORD_TYPES) {
+        const sym = ct.id === 'maj' ? rootObj.id : `${rootObj.id}${ct.id}`;
+        const voicings = generateChordVoicings(sym, highG, 12, { omissionMode: 'standard' });
+        const first = voicings.at(0);
+        if (!first) continue;
+
+        const neighbors = findOneFingerNeighbors(first.frets, highG, sym);
+        for (const nb of neighbors) {
+          const match = nb.symbol.match(/^([A-G][#b]?)(.*)$/);
+          const nbRoot = match?.at(1) ?? 'C';
+          const nbSuffix = match?.at(2) || 'maj';
+
+          const playableForNeighborRoot = getPlayableChordSuffixes(nbRoot, highG, {
+            omissionMode: 'all',
+          });
+
+          if (!playableForNeighborRoot.includes(nbSuffix)) {
+            brokenNeighbors.push(
+              `${sym} [${first.frets.join('')}] -> сосед ${nb.symbol} (${nb.frets.join('')}): суффикс "${nbSuffix}" отсутствует в списке для ${nbRoot}`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(
+      brokenNeighbors,
+      `Найдены соседние аккорды, отсутствующие в выпадающем списке:\n${brokenNeighbors.join('\n')}`,
+    ).toEqual([]);
   });
 
   test('Пользовательские (кастомные) строи: квинтовый (C3-G3-D4-A4), пониженный на полтона, открытый G и басовый', () => {

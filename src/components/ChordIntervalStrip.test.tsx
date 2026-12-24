@@ -27,7 +27,7 @@ function extractStripHeaders(markup: string): string[] {
   return headers;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}interval-strip] Алгоритм карточек интервалов, скачков через октаву и "..."`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}interval-strip: Алгоритм карточек интервалов, скачков через октаву и "..."`, () => {
   test('1. Плюсовой скачок через октаву (+): Cm6 (8-0-8-0) сворачивает пустой разрыв в "..." и показывает +15(+12+3)', () => {
     // 8-0-8-0 в High-G: C4 (0), A4 (+9), C5 (+12 дубль тоники), Eb5 (+15)
     const markup = renderToStaticMarkup(

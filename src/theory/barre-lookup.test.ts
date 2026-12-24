@@ -11,9 +11,9 @@ import {
 import { getChromaticRoots } from './fretboard-math';
 import { collectSoundingChromas, getUkuleleTuningCases } from './test-helpers';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}barre-lookup] Подбор позиций подвижных форм баррэ`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}barre-lookup: Подбор позиций подвижных форм баррэ`, () => {
   for (const tuning of getUkuleleTuningCases()) {
     if (!tuning.isStandardIntervalProfile) continue;
 

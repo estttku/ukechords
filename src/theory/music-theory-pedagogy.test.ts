@@ -20,7 +20,7 @@ const DIATONIC_LETTERS = Array.of('C', 'D', 'E', 'F', 'G', 'A', 'B');
 const MAJOR_KEYS = Array.of('C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db');
 const MINOR_KEYS = Array.of('A', 'E', 'B', 'F#', 'C#', 'G#', 'D', 'G', 'C', 'F', 'Bb', 'Eb');
 
-describe(`[${INSTRUMENT_HASH_PREFIX}theory-audit] Педагогический аудит музыкальной теории`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}theory-audit: Педагогический аудит музыкальной теории`, () => {
   test('1. Орфография диатонических гамм: 7 уникальных букв без повторов (A и A#) во всех 24 тональностях', () => {
     for (const tonic of MAJOR_KEYS) {
       const scale = Key.majorKey(tonic).scale;

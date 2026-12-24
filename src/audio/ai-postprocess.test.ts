@@ -39,7 +39,7 @@ function buildIsolatedSettings(overrides: Partial<PostProcessSettings>): PostPro
   };
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}ai-postprocess] Постобработка ИИ-транскрибации и ритм-инструменты`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}ai-postprocess: Постобработка ИИ-транскрибации и ритм-инструменты`, () => {
   test('Фильтр тихого шума (noiseFilter) и склейка легато-нот (mergeLegato)', () => {
     const raw: DetectedMidiNote[] = Array.of(
       { startTimeSec: 0.0, durationSec: 0.3, pitchMidi: 60, amplitude: 0.12 }, // шум < 0.24

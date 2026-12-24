@@ -13,7 +13,7 @@ const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const HIGH_G = getStandardTunings()['high-g'];
 const LOW_G = getStandardTunings()['low-g'];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}scale-playback] Последовательное проигрывание по боксам и пользовательские гаммы`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}scale-playback: Последовательное проигрывание по боксам и пользовательские гаммы`, () => {
   test('1. В режиме 0–12 (alt) гамма проходит Бокс 1 -> Бокс 2 -> Бокс 3 и возвращается Бокс 3 -> Бокс 2 -> Бокс 1 без дубля вершины', () => {
     const cMajorChromas = new Set(Array.of(0, 2, 4, 5, 7, 9, 11));
     const seq = buildFretboardPlaybackSequence({

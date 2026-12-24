@@ -12,7 +12,8 @@
     "test:ukulele": "bun test --dots -t \"ukulele-\"",
     "test:guitar": "bun test --dots -t \"guitar-\"",
     "test:analyzer": "bun test --dots src/theory/progression-analyzer.test.ts",
-    "test:fast": "bun run typecheck && bun test --dots -t \"(ukulele|guitar|balalaika|cigarbox)-\"",
+    "test:chords": "bun test --dots -t \"^heavy-.*-chords\"",
+    "test:fast": "bun run typecheck && bun test --dots -t \"^(ukulele|guitar|balalaika|cigarbox)-\"",
     "check:all": "bun run typecheck && bun run lint && bun run test:fast",
     "lint": "biome check --write ./src ./build.ts"
   },

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { getStandardTunings } from '../utils/preset-toml';
 import { detectChordsFromFrets, detectUkuleleChordsDetailed } from './chord-namer';
 
-const INSTRUMENT_HASH_PREFIX = 'ukulele-';
+const INSTRUMENT_HASH_PREFIX = 'heavy-ukulele-chords-';
 const HIGH_G = getStandardTunings()['high-g'];
 const LOW_G = getStandardTunings()['low-g'];
 
@@ -18,7 +18,7 @@ function fretsTuple(
   return Array.of(g, c, e, a) as unknown as readonly [number, number, number, number];
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}namer] Обратный определитель аккордов: неполные формы и re-entrant`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}namer: Обратный определитель аккордов — неполные формы и re-entrant`, () => {
   test('Определяет re-entrant 4-звучия на открытых и базовых позициях (0-0-0-0 -> C6 / Am7, 0-2-0-2 -> Em7 / G6)', () => {
     const openAll = detectUkuleleChordsDetailed(fretsTuple(0, 0, 0, 0), HIGH_G);
     const openSymbols = openAll.ukuleleVariants.map((v) => v.symbol);

@@ -9,7 +9,7 @@ import {
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}storage] Сериализация TOML-пресетов и JSON-бэкапов`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}storage: Сериализация TOML-пресетов и JSON-бэкапов`, () => {
   test('Полный цикл TOML (serializePresetToToml -> parsePresetFromToml) сохраняет все коллекции и кастомный строй', () => {
     const customStrings = Array.of('F#4', 'D4', 'F#4', 'A4') as unknown as readonly [
       string,

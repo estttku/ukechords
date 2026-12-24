@@ -90,7 +90,7 @@ function extractBoardCircles(
   return circles;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}fretboard] Горизонтальный гриф LongFretboardSvg: гаммы, определитель и левша`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}fretboard: Горизонтальный гриф LongFretboardSvg: гаммы, определитель и левша`, () => {
   test('Верхний порожек и нумерация ладов зеркалируются при переключении leftHanded', () => {
     const rightMarkup = renderToStaticMarkup(
       <LongFretboardSvg tuningStrings={HIGH_G} fretCount={12} leftHanded={false} />,

@@ -71,7 +71,7 @@ function collectScaleMarkersOnFretboard(
   return markers;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}scales] Гаммы, лады, интервальные формулы и ноты на грифе`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}scales: Гаммы, лады, интервальные формулы и ноты на грифе`, () => {
   test('Интервальные формулы 11 базовых ладов точны во всех 12 тональностях', () => {
     for (const rootObj of getChromaticRoots()) {
       for (const [scaleName, expectedIntervals] of Object.entries(CORE_SCALE_INTERVALS)) {

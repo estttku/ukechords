@@ -44,7 +44,7 @@ function renderSheet(
   );
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}sheet-renderer] Рендеринг партитуры, переносы строк, рамки куплетов и зебра`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}sheet-renderer: Рендеринг партитуры, переносы строк, рамки куплетов и зебра`, () => {
   test('1. Длинные затакты, короткие окончания (<= 5 символов) и переносы внутри тактов получают правильные CSS-классы', () => {
     const complexSong = [
       '{title: Harbor Rhythm Test}',

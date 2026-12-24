@@ -5,7 +5,7 @@ import { buildPreviewAndMidiFromCache, type CachedNeuralSession } from './ai-pre
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}ai-percussion] Распознавание перкуссии и превью-движок`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}ai-percussion: Распознавание перкуссии и превью-движок`, () => {
   test('Распознаёт перкуссионные всплески (tap / chuck) и преобразует их в MIDI-ноты GM (37 / 38)', () => {
     const sampleRate = 22050;
     const totalSamples = sampleRate * 2; // 2 секунды

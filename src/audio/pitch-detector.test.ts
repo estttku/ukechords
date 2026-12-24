@@ -30,7 +30,7 @@ function synthesizePluckedWave(
   return buf;
 }
 
-describe(`[${INSTRUMENT_HASH_PREFIX}tuner] Хроматический тюнер detectPitchMPM: строи укулеле и точность`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}tuner: Хроматический тюнер detectPitchMPM: строи укулеле и точность`, () => {
   test('Точно распознаёт все открытые струны стандартных строёв укулеле (High-G, Low-G, Baritone, D-Tuning)', () => {
     const tunings = getStandardTunings();
     const tuningEntries = Array.of(

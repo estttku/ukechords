@@ -3,7 +3,7 @@ import { buildTranscribedResultName } from './ai-filename';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}ai-filename] Формирование имён выходных MIDI-файлов`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}ai-filename: Формирование имён выходных MIDI-файлов`, () => {
   test('Без обрезки аудио возвращает чистое базовое имя с параметрами порогов', () => {
     const name = buildTranscribedResultName({
       sourceFileName: 'Island_Melody.mp3',

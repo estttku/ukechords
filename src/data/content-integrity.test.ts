@@ -8,7 +8,7 @@ import { getTipOfTheDay, UKULELE_DAILY_TIPS } from './uke-tips';
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}content] Советы дня и журнал изменений (Changelog)`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}content: Советы дня и журнал изменений (Changelog)`, () => {
   test('Все советы дня имеют уникальные ID, непустые тексты RU/EN и не повторяются два дня подряд', () => {
     expect(UKULELE_DAILY_TIPS.length).toBeGreaterThanOrEqual(20);
     const seenIds = new Set<number>();

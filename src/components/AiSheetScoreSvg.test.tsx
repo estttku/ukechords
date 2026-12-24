@@ -11,7 +11,7 @@ import { MiniChordPianoSvg } from './MiniChordPianoSvg';
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const HIGH_G = getStandardTunings()['high-g'];
 
-describe(`[${INSTRUMENT_HASH_PREFIX}score-svg] Нотная партитура ИИ (AiSheetScoreSvg) и шкала интервалов (ChordIntervalStrip)`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}score-svg: Нотная партитура ИИ (AiSheetScoreSvg) и шкала интервалов (ChordIntervalStrip)`, () => {
   test('Отрисовывает скрипичный ключ 8vb (𝄞), размер 4/4, темп и аккорды для диапазона укулеле', () => {
     // 4 восьмые ноты в 1-м такте (шаг 0.25 сек при 120 BPM) -> должны объединиться общим ребром вязки
     const ukeNotes: DetectedMidiNote[] = Array.of(

@@ -8,7 +8,7 @@ const VALID_DIRECTIONS = new Set<StrumDirection>(
   Array.of('down', 'up', 'chuck', 'thump', 'fan', 'rasgueado', 'roll', 'mute', 'rest'),
 );
 
-describe(`[${INSTRUMENT_HASH_PREFIX}rhythm] Каталоги рисунков боя (strum) и перебора (fingerpicking)`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}rhythm: Каталоги рисунков боя (strum) и перебора (fingerpicking)`, () => {
   test('Все рисунки боя (REAL_STRUM_PATTERNS) имеют уникальные ID, валидный размер и корректные акценты', () => {
     expect(REAL_STRUM_PATTERNS.length).toBeGreaterThanOrEqual(30);
 

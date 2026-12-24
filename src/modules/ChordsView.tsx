@@ -1,4 +1,3 @@
-import { Chord } from '@tonaljs/tonal';
 import { Volume2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ukuleleSynth } from '../audio/ukulele-synth';
@@ -8,6 +7,7 @@ import { ChordDiagramSvg } from '../components/ChordDiagramSvg';
 import { ChordIntervalStrip } from '../components/ChordIntervalStrip';
 import { ChordMagicPanel } from '../components/ChordMagicPanel';
 import { FavoriteChordsSection } from '../components/FavoriteChordsSection';
+import { parseChordWithEnharmonicFallback } from '../components/MiniChordPianoSvg';
 import { ModuleGuideBanner } from '../components/ModuleGuideBanner';
 import { type DropdownOptionItem, SearchableDropdown } from '../components/SearchableDropdown';
 import { VoicingBadgesLine } from '../components/VoicingBadgesLine';
@@ -83,7 +83,7 @@ export function ChordsView(): ReactNode {
 
   const symbol = type === 'maj' ? root : `${root}${type}`;
   const currentSearchSignature = `${symbol}|${activeStrings.join('-')}|${omissionMode}|${allowMutedStrings ? 1 : 0}`;
-  const chordMeta = Chord.get(symbol);
+  const chordMeta = useMemo(() => parseChordWithEnharmonicFallback(symbol), [symbol]);
   const displayedChordTypes = useMemo(() => {
     if (PRIMARY_CHORD_TYPES.some((ct) => ct.id === type)) {
       return PRIMARY_CHORD_TYPES;
@@ -111,6 +111,15 @@ export function ChordsView(): ReactNode {
     [effectiveSearchRoot, activeStrings, allowMutedStrings],
   );
 
+  const hasStandardVoicings = useMemo(
+    () =>
+      generateChordVoicings(symbol, activeStrings, 12, {
+        omissionMode: 'standard',
+        allowMutedStrings,
+      }).length > 0,
+    [symbol, activeStrings, allowMutedStrings],
+  );
+
   const hasOmitFifthVoicings = useMemo(
     () =>
       generateChordVoicings(symbol, activeStrings, 12, {
@@ -129,13 +138,33 @@ export function ChordsView(): ReactNode {
     [symbol, activeStrings, allowMutedStrings],
   );
 
+  const hasMutedOnlyVoicings = useMemo(
+    () =>
+      generateChordVoicings(symbol, activeStrings, 12, {
+        omissionMode: 'muted-only',
+        allowMutedStrings: true,
+      }).length > 0,
+    [symbol, activeStrings],
+  );
+
   useEffect(() => {
-    if (omissionMode === 'omit-fifth' && !hasOmitFifthVoicings) {
-      setOmissionMode('standard');
+    const fallbackMode = hasStandardVoicings ? 'standard' : 'all';
+    if (omissionMode === 'standard' && !hasStandardVoicings) {
+      setOmissionMode('all');
+    } else if (omissionMode === 'omit-fifth' && !hasOmitFifthVoicings) {
+      setOmissionMode(fallbackMode);
     } else if (omissionMode === 'rootless' && !hasRootlessVoicings) {
-      setOmissionMode('standard');
+      setOmissionMode(fallbackMode);
+    } else if (omissionMode === 'muted-only' && !hasMutedOnlyVoicings) {
+      setOmissionMode(fallbackMode);
     }
-  }, [omissionMode, hasOmitFifthVoicings, hasRootlessVoicings]);
+  }, [
+    omissionMode,
+    hasStandardVoicings,
+    hasOmitFifthVoicings,
+    hasRootlessVoicings,
+    hasMutedOnlyVoicings,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -367,7 +396,11 @@ export function ChordsView(): ReactNode {
 
               <div className="inline-flex flex-wrap rounded border border-border-subtle bg-bg-primary p-0.5">
                 {Array.of(
-                  { id: 'standard' as const, label: t('chords_voicing_standard'), disabled: false },
+                  {
+                    id: 'standard' as const,
+                    label: t('chords_voicing_standard'),
+                    disabled: !hasStandardVoicings,
+                  },
                   {
                     id: 'omit-fifth' as const,
                     label: t('chords_voicing_omit5'),
@@ -378,7 +411,11 @@ export function ChordsView(): ReactNode {
                     label: t('chords_voicing_rootless'),
                     disabled: !hasRootlessVoicings,
                   },
-                  { id: 'muted-only' as const, label: t('chords_voicing_muted'), disabled: false },
+                  {
+                    id: 'muted-only' as const,
+                    label: t('chords_voicing_muted'),
+                    disabled: !hasMutedOnlyVoicings,
+                  },
                   { id: 'all' as const, label: t('chords_voicing_all'), disabled: false },
                 ).map((modeOpt) => (
                   <button

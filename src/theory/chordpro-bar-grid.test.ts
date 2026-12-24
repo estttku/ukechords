@@ -4,7 +4,7 @@ import { applyTransposeAndCapoToSongText, parseChordProContent } from './chordpr
 
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 
-describe(`[${INSTRUMENT_HASH_PREFIX}bar-grid] Тактовая сетка и нумерация куплетов ChordPro`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}bar-grid: Тактовая сетка и нумерация куплетов ChordPro`, () => {
   test('1. Выделяет затакт (текст до первого аккорда), 2 такта на строку и нумерацию куплетов', () => {
     const song = [
       '{title: Harbor Lights Rhythm (Original Test)}',

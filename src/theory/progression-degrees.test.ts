@@ -7,7 +7,7 @@ import { getFunctionalHarmonyGroups } from './functional-harmony';
 const INSTRUMENT_HASH_PREFIX = 'ukulele-';
 const ALL_TWELVE_TONICS = Array.of('C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db');
 
-describe(`[${INSTRUMENT_HASH_PREFIX}degrees] Построение прогрессий по ступеням, функциональные группы и модуляция`, () => {
+describe(`${INSTRUMENT_HASH_PREFIX}degrees: Построение прогрессий по ступеням, функциональные группы и модуляция`, () => {
   test('Базовые мажорные и минорные обороты (I-V-vi-IV, ii7-V7-Imaj7, i-bVII-bVI-V7)', () => {
     expect(buildProgressionFromDegrees('C', Array.of('I', 'V', 'vi', 'IV'))).toEqual(
       Array.of('C', 'G', 'Am', 'F'),
