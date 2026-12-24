@@ -511,10 +511,15 @@ export function ChordIntervalStrip({
 
             const rawNote = preferFlats ? Note.fromMidi(cellMidi) : Note.fromMidiSharps(cellMidi);
             const cellNoteName = intervalInfo ? intervalInfo.note : Note.pitchClass(rawNote);
+            const enharmonicSimple = Note.pitchClass(Note.fromMidiSharps(cellMidi));
+            const needsEnharmonicHint =
+              /(?:##|bb|E#|B#|Fb|Cb)/.test(cellNoteName) &&
+              enharmonicSimple &&
+              enharmonicSimple !== cellNoteName;
 
             const tipAlign = idx <= 1 ? 'left' : idx >= slots.length - 2 ? 'right' : undefined;
 
-            const cellTip = isVirtualRoot
+            const baseCellTip = isVirtualRoot
               ? locale === 'ru'
                 ? '1P — Основной тон аккорда (опущен в этой аппликатуре, от него ведётся отсчёт)'
                 : '1P — Chord Root (omitted in this voicing, reference point)'
@@ -527,6 +532,14 @@ export function ChordIntervalStrip({
                     ? '1P — Основной тон аккорда (Root, звучит в этой аппликатуре)'
                     : describeIntervalLabel(intervalInfo.interval, locale)
                   : formatSemitoneTip(offset, locale);
+
+            const enharmonicReasonLine = needsEnharmonicHint
+              ? locale === 'ru'
+                ? `\n${cellNoteName} = ${enharmonicSimple}: по теории аккорд строится через одну ступень-букву, поэтому для сохранения буквы ступени используется двойной знак (## / bb).`
+                : `\n${cellNoteName} = ${enharmonicSimple}: chords are spelled by skipping every other letter name, requiring a double accidental (## / bb) to keep the exact scale degree letter.`
+              : '';
+
+            const cellTip = `${baseCellTip}${enharmonicReasonLine}`;
 
             const isSoundingCell = soundingMidiSet.has(cellMidi);
             const renderHeader = (): ReactNode => {
@@ -574,7 +587,12 @@ export function ChordIntervalStrip({
                   <span className="text-[10.5px] leading-tight whitespace-nowrap">
                     {renderHeader()}
                   </span>
-                  <span className="text-xs font-bold mt-0.5">{cellNoteName}</span>
+                  <span className="text-xs font-bold mt-0.5 whitespace-nowrap">
+                    {cellNoteName}
+                    {needsEnharmonicHint && (
+                      <span className="opacity-65 font-normal">({enharmonicSimple})</span>
+                    )}
+                  </span>
                 </button>
 
                 {isHighlightedTone ? (

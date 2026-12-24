@@ -165,6 +165,20 @@ describe(`${INSTRUMENT_HASH_PREFIX}interval-strip: Алгоритм карточ
     expect(cAdd9Markup).toContain('border-accent-cyan');
     expect(cAdd9Markup).toContain('border-accent-green');
 
+    // Проверка дубль-диезов в D#aug (0-3-3-2): в ячейках отображаются F##(G) и A##(B), а в подсказке — причина записи ##
+    const dSharpAugMarkup = renderToStaticMarkup(
+      <ChordIntervalStrip
+        chordSymbol="D#aug"
+        frets={Array.of(0, 3, 3, 2) as unknown as readonly [number, number, number, number]}
+        tuningStrings={HIGH_G}
+      />,
+    );
+    expect(dSharpAugMarkup).toContain('F##');
+    expect(dSharpAugMarkup).toContain('>(G)<');
+    expect(dSharpAugMarkup).toContain('A##');
+    expect(dSharpAugMarkup).toContain('>(B)<');
+    expect(dSharpAugMarkup).toMatch(/F## = G|A## = B/);
+
     // для октавного дубля 2M: Cadd9 (0-2-0-5) -> G4 (+7), D4 (+2, teal), E4 (+4, cyan), D5 (+14, teal)
     const octave2MMarkup = renderToStaticMarkup(
       <ChordIntervalStrip
